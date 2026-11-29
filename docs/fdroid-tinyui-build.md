@@ -194,7 +194,16 @@ tinyui 0.14 起内置包是宿主构建的一个输入：插件 `app.tinyui` 在
 
 bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本，照抄出来的配方会调用已不存在的 `build.sh` 而失败，要自己提 MR 替换（同 1.9.3 那次：先在 fork 上用 tag 跑通全部 job 再开）。之后恢复自动。
 
-fork 上要实测的两点：trixie 的 Node 20 能跑通新版 `tinyui-cli` 与 `pnpm` 的版本自切换；`gradleprops` 的相对路径在 `subdir: androidApp` 下解析到仓库根。
+**fork 实测**（2026-11-29，`HarlonWang/fdroiddata` 的一次性分支，基于 main `0f24206`，未打 tag）：
+
+- 没有 tag 可用，又不能为探测推 tag（`release.yml` 匹配任何 `x.y.z*`，会触发正式发版）。做法是在探测分支加一条 `versionCode` 11000、`versionName` 取该 commit 的 `git describe`（`1.10.0-8-g0f24206`）的条目，`commit` 写完整哈希。fork 的 master 停在 1.8.0 那条，所以 11000 不重复；基于上游最新 master 探测时要改成原地替换 1.10.0 那条
+- `fdroid build` 成功。trixie 的 Node 20.19.2 跑通 tinyui-cli 0.14.1-alpha04（页面仓声明 `node >=22`，pnpm 只报 `WARN Unsupported engine`）；`npx --yes pnpm` 自行切到 `packageManager` 声明的 10.20.0；`gradleprops` 的相对路径在 `subdir: androidApp` 下解析到仓库根，构建日志有 `TinyUI: trendingai 20261129T130956Z-0f242066074d (built from …/androidApp/src/fdroid/tinyui/source/trendingai)`
+- `check source code`（扫描器）与 `check apk` 通过
+- 第一版配方被 `fdroid lint` 与 `fdroid rewritemeta` 拒绝：`build` 里不能写 `cd … &&`，要用 `pushd` / `popd` 分行；`gradleprops` 要排在 `build` 之后。README 里的是改后的写法，改后第二轮流水线 9 个 job 全部通过
+- `weblate merge conflict` 失败是探测分支基于过期的 fork master 所致，与配方无关
+- CI 产出的 APK 装到 Pixel_10（16 KB 页面）：启动为 `Running(source=EMBEDDED)`，检查更新为 `Skipped(OLDER_THAN_EMBEDDED)`（线上同一版的 `createdAt` 早于 F-Droid 的构建时刻），订阅页与数据来源页渲染正常。顺带观察到包内各页字节码与文案的 sha256 与 production 那版相同——不是要求，只是说明同一 commit、同一 lockfile 在 F-Droid 的环境里编出的字节没有漂移
+
+正式的 MR 等发版有了 tag 之后提，配方照 README，只换 `commit` 与版本号，同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。
 
 ### 10.4 迭代场景（取代 §6）
 
