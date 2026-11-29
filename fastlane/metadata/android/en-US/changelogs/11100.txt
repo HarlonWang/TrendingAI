@@ -1,0 +1,3 @@
+• AI Chat now renders math formulas
+• Messages no longer refresh as a whole when a reply finishes, for steadier reading
+• Other stability improvements
