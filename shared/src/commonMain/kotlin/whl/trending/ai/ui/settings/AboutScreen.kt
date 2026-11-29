@@ -41,20 +41,21 @@ import whl.trending.ai.core.ProSponsor
 import whl.trending.ai.data.local.TINYUI_CHANNEL_PRODUCTION
 import whl.trending.ai.data.local.TINYUI_CHANNEL_STAGING
 import whl.trending.ai.data.local.globalSettingsManager
+import whl.trending.ai.tinyui.TinyUIBuild
 import whl.trending.ai.tinyui.TinyUIUpdates
 import whl.trending.ai.ui.home.githubLogoPainter
 import whl.trending.ai.update.globalUpdateChecker
 
 /**
  * 关于页：骨架、头部、链接与检查更新行来自 appsettings-kmp（数据在 App.kt 的 rememberAppSettings 里配），
- * 这里只追加本 App 私有的两行——赞助弹窗与 TinyUI 调试通道（连点版本号 7 次出现；不在 production 时常显，便于切回）。
+ * 这里只追加本 App 私有的两行——赞助弹窗与 TinyUI 调试通道（连点版本号 7 次出现；不在构建时的通道上时常显，便于切回）。
  */
 @Composable
 fun TrendingAboutScreen(onBack: () -> Unit) {
     var showDonateDialog by remember { mutableStateOf(false) }
     var versionTaps by remember { mutableIntStateOf(0) }
     val tinyUIChannel by globalSettingsManager.tinyUIChannel.collectAsState(globalSettingsManager.currentTinyUIChannel())
-    val showTinyUIChannel = versionTaps >= 7 || tinyUIChannel != TINYUI_CHANNEL_PRODUCTION
+    val showTinyUIChannel = versionTaps >= 7 || tinyUIChannel != TinyUIBuild.CHANNEL
 
     if (showDonateDialog) {
         DonateDialog(onDismiss = { showDonateDialog = false })

@@ -90,8 +90,11 @@ fun compositeSubstitutions(dir: File): Map<String, String> {
 // local.properties 里这几个 .dir 是 Android SDK 的，不是库
 val toolchainDirKeys = setOf("sdk.dir", "ndk.dir", "cmake.dir")
 
+// `tinyui.<包名>.dir` 指向的是页面工程（JS），由 shared 的 app.tinyui 插件读，不是 composite build 的库
+val tinyuiPageDirKey = Regex("""^tinyui\.[a-z0-9-]+\.dir$""")
+
 localProperties.stringPropertyNames()
-    .filter { it.endsWith(".dir") && it !in toolchainDirKeys }
+    .filter { it.endsWith(".dir") && it !in toolchainDirKeys && !tinyuiPageDirKey.matches(it) }
     .sorted()
     .forEach { key ->
         val dir = localSourceDir(key) ?: return@forEach

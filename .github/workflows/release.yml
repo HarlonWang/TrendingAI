@@ -151,14 +151,15 @@ jobs:
               print(f"⚠️ whatsnew.json generation failed, keep placeholder: {e}")
           EOF
 
-      # TinyUI 发版检查（tinyui docs/updates.md §4.1）：宿主契约与快照一致，内置包能跑在本宿主上且是给当前 HOST_VERSION 发布过的。
-      # 快照在合入 main 时已上传（tinyui-host.yml），这里重传是幂等复核；409 = 改了已合入的 HOST_VERSION 的契约
+      # TinyUI 发版检查（tinyui docs/updates.md §4.1）：宿主契约与快照一致，production 当前的内置包能跑在本宿主上。
+      # 内置包由插件在构建时从 production 解析（§1.4）：当前宿主版本下没晋级过、或正在灰度，这一步和下面的构建都会失败。
+      # 快照在合入 main 时已上传（tinyui-host.yml），这里重传是幂等复核；409 = 改了已合入的宿主版本的契约
       - name: Check TinyUI Host & Embedded Package
         env:
           TINYUI_ADMIN_TOKEN: ${{ secrets.TINYUI_APP_TOKEN }}
         run: |
-          ./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.HostSnapshotTest' --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.releaseCheck
-          host=$(sed -n 's/^const val HOST_VERSION = "\([0-9]*\)"$/\1/p' shared/src/commonMain/kotlin/whl/trending/ai/tinyui/TrendingTinyUI.kt)
+          ./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.HostSnapshotTest' --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.channel=production
+          host=$(sed -n 's/^tinyui\.hostVersion=\([0-9]*\)$/\1/p' gradle.properties)
           tinyui=$(sed -n 's/^tinyui = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
           npx --yes -p "tinyui-cli@$tinyui" tinyui hosts upload "shared/tinyui-host/$host.txt" --host-version "$host" --app trendingai
 

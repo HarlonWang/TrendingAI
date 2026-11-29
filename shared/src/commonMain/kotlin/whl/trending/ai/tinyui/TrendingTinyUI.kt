@@ -5,13 +5,14 @@ import app.tinyui.HttpChannel
 import app.tinyui.HttpRequest
 import app.tinyui.KtorChannel
 import app.tinyui.LinkOpener
+import app.tinyui.LocaleSource
 import app.tinyui.PageError
 import app.tinyui.PageSink
 import app.tinyui.Session
 import app.tinyui.SessionSource
 import app.tinyui.TinyUIHost
+import app.tinyui.components.ComponentRegistry
 import app.tinyui.components.registerBuiltins
-import app.tinyui.schema.ComponentRegistry
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,19 +33,19 @@ import whl.trending.ai.core.platform.openUrl
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.TrendingApi
 
-/**
- * 宿主对 TinyUI 页面的承诺变了（宿主组件、`host.call` 能力、网络通道、是否提供会话、tinyui 下限、引擎）就加 1，
- * 并生成 `shared/tinyui-host/<n>.txt`（HostSnapshotTest，tinyui docs/updates.md §4.1）；单纯升 tinyui 不加。
- * 页面源码在 ../trendingai-tinyui。快照只认名字，`app` 通道带的身份与请求头变了测试不会拦、同样要加 1。
- */
-const val HOST_VERSION = "7"
-
 /** 订阅页打开收银台后发来，宿主据此开始对账（ProCheckout.reconcile） */
 private const val CHECKOUT_OPENED = "trendingai.checkout.opened"
 
 /** 进埋点的页面错误分类（词汇表 `tinyui_page_error`）：E5 是 schema 软降级不算错误 */
 private val REPORTED_ERROR_KINDS = setOf("E1", "E2", "E6", "E7")
 
+/**
+ * 宿主版本写在根 `gradle.properties` 的 `tinyui.hostVersion`，这里读插件生成的 [TinyUIBuild.HOST_VERSION]。
+ * 宿主对 TinyUI 页面的承诺变了（宿主组件、`host.call` 能力、网络通道、原生路由、是否提供会话、tinyui 下限、引擎）就加 1，
+ * 并生成 `shared/tinyui-host/<n>.txt`（HostSnapshotTest，tinyui docs/updates.md §4.1）；单纯升 tinyui 不加。
+ * 页面源码在 ../trendingai-tinyui。快照只认名字，`app` 通道带的身份与请求头变了测试不会拦、同样要加 1。
+ * 加 1 之后到页面包在新版本下发布之前，从通道取内置包的构建都会失败，这段时间用页面源码构建（`tinyui.trendingai.dir`）。
+ */
 object TrendingTinyUI {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -81,7 +82,7 @@ object TrendingTinyUI {
             override fun log(line: String) = println("TinyUI $line")
         },
         channels = mapOf("app" to appChannel()),
-        locale = locale,
+        locale = LocaleSource(locale),
         session = SessionSource(session) { source -> withContext(Dispatchers.Main) { globalAuthManager.signIn(source) } },
         analytics = AnalyticsSink { name, props, _ -> trackPageEvent(name, props) },
         links = LinkOpener { url, _ -> openUrl(url) },

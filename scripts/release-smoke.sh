@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 发版冒烟的脚本部分。规格、用例表与执行记录在 docs/smoke-test-spec.md，本脚本只负责其中能确定性判定的条目：
-#   第一层产物断言 A1–A7（TinyUI 内置包与 F-Droid 快照、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖）
+#   第一层产物断言 A1–A7（TinyUI 内置包取自 production 且 F-Droid 快照编得出同样的字节、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖）
 #   第二层 S01（启动不崩、无兼容弹窗、无 R8 特征异常）与 S08 的兜底（聊天页输入框渲染）
 # 脚本 PASS 之后还要按规格文档走 S02–S10，全过才打 tag。用法：scripts/release-smoke.sh
 # 设备：ANDROID_SERIAL 指定的那台；否则唯一在线的设备（模拟器、真机均可）；都没有时启动 SMOKE_AVD，
@@ -14,48 +14,53 @@ SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 # R8 裁错类 / 构造器 / 序列化反射时的典型形态：被 catch 住写进 logcat，页面显示空态，进程不死——只看 crash 缓冲区发现不了
 R8_PATTERN='UnsatisfiedLinkError|AbstractMethodError|NoSuchMethodError|NoClassDefFoundError|NoSuchFieldError|MissingFieldException|SerializationException'
 
-# TinyUI 内置包（tinyui docs/updates.md §1.4）：production 比内置新且已全量才换，有变化就提交，冒烟测的就是要发出去的字节
-EMBEDDED="shared/src/commonMain/composeResources/files/tinyui/trendingai"
-# F-Droid 构建时从这份页面源码快照重编 .jsb（docs/fdroid-tinyui-build.md），快照必须跟着内置包走、同一个 commit 提交
-FDROID_TINYUI="androidApp/src/fdroid/tinyui"
-host=$(sed -n 's/^const val HOST_VERSION = "\([0-9]*\)"$/\1/p' shared/src/commonMain/kotlin/whl/trending/ai/tinyui/TrendingTinyUI.kt)
-tinyui=$(sed -n 's/^tinyui = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
-echo "==> 刷新 TinyUI 内置包（宿主版本 ${host}）"
-if ! npx --yes -p "tinyui-cli@$tinyui" tinyui pull --app trendingai --channel production --host-version "$host" --out "$EMBEDDED"; then
-  echo "    WARN: 刷新失败，沿用现有内置包（原因见上）"
-fi
-echo "==> 同步 F-Droid 页面源码快照"
-"$FDROID_TINYUI/sync.sh"
-if [ -n "$(git status --porcelain -- "$EMBEDDED" "$FDROID_TINYUI/source")" ]; then
-  v=$(node -p "require('./$EMBEDDED/manifest.json').version")
-  git add -A -- "$EMBEDDED" "$FDROID_TINYUI/source"
-  git commit -q -m "chore(tinyui): 内置包 trendingai@$v" -- "$EMBEDDED" "$FDROID_TINYUI/source"
-  echo "    已提交内置包与快照 $v"
-fi
-
-echo "==> F-Droid 构建路径检查（从快照重编字节码，哈希须与 manifest 一致）"
-fdroid_out=$(mktemp -d)
-if ! "$FDROID_TINYUI/build.sh" --out "$fdroid_out" > "$fdroid_out.log" 2>&1; then
-  tail -30 "$fdroid_out.log"
-  echo "FAIL: F-Droid 构建路径不通，F-Droid 版会打不出订阅页——禁止发版"
-  exit 1
-fi
-grep -E '^    ok |^PASS' "$fdroid_out.log"
-rm -rf "$fdroid_out" "$fdroid_out.log"
-
-echo "==> TinyUI 发版检查（宿主快照、内置包）"
-./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.HostSnapshotTest' --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.releaseCheck -q
-
-# A7：冒烟测的必须是 CI 那条路（Maven 坐标）构建出的字节。local.properties 里的 `<库>.dir` 会让本机走 composite build
-# 编本地源码，与 CI 不是同一份代码且分岔不报错（CLAUDE.md「双轨」）。判据与 settings.gradle.kts 一致：.dir 结尾且不是 SDK 的
+# A7：冒烟测的必须是 CI 那条路（Maven 坐标、production 通道的内置包）构建出的字节。local.properties 里的 `<库>.dir` 会让本机走
+# composite build 编本地源码，与 CI 不是同一份代码且分岔不报错（CLAUDE.md「双轨」）；`tinyui.<包>.dir` 则让内置包从本地页面源码现编。
+# 判据：.dir 结尾且不是 SDK 的
 if [ -f local.properties ]; then
   overrides=$(grep -E '^[A-Za-z0-9._-]+\.dir=' local.properties | grep -vE '^(sdk|ndk|cmake)\.dir=' || true)
   if [ -n "$overrides" ]; then
-    echo "FAIL: A7 local.properties 里有库的本地源码覆盖，冒烟会测到与 CI 不同的代码——发版前删掉这些行："
+    echo "FAIL: A7 local.properties 里有本地源码覆盖，冒烟会测到与 CI 不同的代码——发版前删掉这些行："
     printf '%s\n' "$overrides" | sed 's/^/    /'
     exit 1
   fi
 fi
+
+# TinyUI 内置包不入库（tinyui docs/updates.md §1.4）：release 构建由插件从 production 解析，取不到（当前宿主版本下没晋级过、
+# 正在灰度、没有网络）即构建失败。这里先单独解析一次，后面的快照同步、F-Droid 路径检查与发版单测都对着这一版
+RESOLVED="shared/build/tinyui/resolved"
+# F-Droid 构建时从这份页面源码快照编内置包（docs/fdroid-tinyui-build.md），快照必须跟着 production 当前版本走
+FDROID_TINYUI="androidApp/src/fdroid/tinyui"
+echo "==> 解析 TinyUI 内置包（production，宿主版本 $(sed -n 's/^tinyui\.hostVersion=\([0-9]*\)$/\1/p' gradle.properties)）"
+./gradlew :shared:resolveTinyUIPackages -Ptinyui.channel=production -q
+for record in "$RESOLVED"/*.json; do
+  node -e '
+    const r = require(process.argv[1]);
+    if (r.source !== "channel" || r.channel !== "production") { console.error(`FAIL: A1 ${r.package} 的内置包不是取自 production：${JSON.stringify(r)}`); process.exit(1); }
+    console.log(`    ${r.package} ${r.version}`);
+  ' "$PWD/$record"
+done
+
+echo "==> 同步 F-Droid 页面源码快照"
+"$FDROID_TINYUI/sync.sh"
+if [ -n "$(git status --porcelain -- "$FDROID_TINYUI/source")" ]; then
+  git add -A -- "$FDROID_TINYUI/source"
+  git commit -q -m "chore(tinyui): F-Droid 页面源码快照跟上 production" -- "$FDROID_TINYUI/source"
+  echo "    已提交快照"
+fi
+
+echo "==> F-Droid 构建路径检查（从快照编内置包，逐文件哈希须与 production 那版一致）"
+fdroid_log=$(mktemp)
+if ! "$FDROID_TINYUI/verify.sh" > "$fdroid_log" 2>&1; then
+  tail -30 "$fdroid_log"
+  echo "FAIL: F-Droid 构建路径不通或与线上不一致，F-Droid 版的 TinyUI 页会与其他渠道不同——禁止发版"
+  exit 1
+fi
+grep -E '^    ok |^PASS' "$fdroid_log"
+rm -f "$fdroid_log"
+
+echo "==> TinyUI 发版检查（宿主快照、内置包）"
+./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.HostSnapshotTest' --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.channel=production -q
 
 echo "==> 构建 r2 release"
 ./gradlew :androidApp:assembleR2Release -q

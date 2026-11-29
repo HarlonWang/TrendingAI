@@ -1,5 +1,7 @@
 # F-Droid 构建 TinyUI 内置包：方案说明
 
+> **2026-11-29 更新**：内置包改由 Gradle 插件在构建时解析、不再入库，§3–§6 描述的「入库 `.jsb` + 配方 `rm` + `build.sh` 重编」已被 §10 取代。§1、§2 的背景与 §7 的风险仍然成立，§3–§6 留作历史。
+
 起草于 2026-10-10，起因是 issue #153。状态：**已完成**。1.9.3 随这套改动发布，配方于 2026-10-11 由 fdroiddata !52104 合入（取代 bot 的 !50109），issue #153 已关闭（进度见 §8）。
 
 ## 1. 背景
@@ -165,6 +167,48 @@ AGP 会忽略 flavor 目录里不认识的子目录，这个目录对 Android �
 ## 9. 待定
 
 - ~~承接这些改动的版本号~~：1.9.3。
+
+## 10. 内置包改由构建解析之后（2026-11-29，tinyui 0.14.1）
+
+tinyui 0.14 起内置包是宿主构建的一个输入：插件 `app.tinyui` 在构建时把每个包解析进 build 目录，仓库不再提交 `.jsb`（tinyui `docs/updates.md` §1.4）。来源二选一：从热下发通道取线上版本，或从页面源码现编（`tinyui.<pkg>.dir`）。其他渠道走前者；F-Droid 只能走后者——从通道下载编好的字节码，与当初被拦下的「使用提交进仓库的编译产物」是同一个问题。
+
+### 10.1 做法
+
+- 页面源码快照 `androidApp/src/fdroid/tinyui/source/<pkg>/` 与 `sync.sh` 保留。`sync.sh` 改从构建的解析记录（`shared/build/tinyui/resolved/<pkg>.json`）取页面 commit。
+- `build.sh` 删除。编译由插件在 Gradle 里调页面工程自己的 `tinyui embed` 完成，配方只负责装依赖和指路。
+- 配方（完整条目见 `androidApp/src/fdroid/tinyui/README.md`）：去掉 `rm`；加 `gradleprops: tinyui.trendingai.dir=androidApp/src/fdroid/tinyui/source/trendingai`；`build:` 改为在快照里 `npx --yes pnpm install --frozen-lockfile`。`sudo` 装 Node 与 `prebuild` 去 foojay 不变。
+- 「与线上逐字节一致」的校验从 F-Droid 构建时挪到发版冒烟：`verify.sh` 在快照副本里跑同一条安装与 `tinyui embed`，把各页字节码与文案的 sha256 和 production 那版逐项比对。
+
+### 10.2 与 §3 的取舍差别
+
+§3 坚持「manifest 用线上原件，只重编 `.jsb`」，理由是本地构建的 manifest 时间戳不定、缺 `hostVersion`、会让热下发误判。插件的源码来源没有这个选项，F-Droid 版的 manifest 就是本地构建的那份，三条理由现在各是什么情况：
+
+| §3 的理由 | 现状 |
+|---|---|
+| `createdAt` / `version` 是构建时刻，APK 不可复现 | 成立，接受。F-Droid 这里没有启用可复现构建校验 |
+| 缺 `hostVersion`，发版检查不过 | 不再成立：库不读内置包 manifest 的 `hostVersion`，那条发版检查已删，由插件保证 |
+| `createdAt` 比线上同一版本新，热下发判「内置更新，跳过」 | 部分成立：从打 tag 到 F-Droid 构建之间发布的页面版本会被跳过，等下一个更新的版本才装。页面内容与线上同一版时跳过无害 |
+
+另有两点新变化：`version` 形如 `<构建时刻>-nogit`（快照不是 git 仓库），埋点的 `tinyui_version` 在 fdroid 渠道是这个值，看板按版本看 TinyUI 专题时 fdroid 要单独看；插件对源码构建固定带 source map，页面源码进 APK。
+
+### 10.3 切换
+
+bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本，照抄出来的配方会调用已不存在的 `build.sh` 而失败，要自己提 MR 替换（同 1.9.3 那次：先在 fork 上用 tag 跑通全部 job 再开）。之后恢复自动。
+
+fork 上要实测的两点：trixie 的 Node 20 能跑通新版 `tinyui-cli` 与 `pnpm` 的版本自切换；`gradleprops` 的相对路径在 `subdir: androidApp` 下解析到仓库根。
+
+### 10.4 迭代场景（取代 §6）
+
+| 变化 | TrendingAI | fdroiddata |
+|---|---|---|
+| 只改页面，不发 App | 无 | 无 |
+| 发 App 版本 | 照常跑 `release-smoke.sh`，快照自动同步 | 无，bot 自动生成构建条目 |
+| 新增或删除页面 | 无 | 无 |
+| 页面仓库升级 tinyui 或 quickjs-kmp | 无，快照里带着新的 lockfile | 无 |
+| 加宿主版本或换签名公钥 | 改 `gradle.properties` / `tinyui { }` | 无 |
+| 新增一个 TinyUI 包 | `tinyui { packages }` 加一项，手写 `SOURCE` | **加**一行 `gradleprops` 与一段装依赖 |
+
+§7 的预案 A（qjsc-kmp 从源码构建）仍可用：`tinyui-cli` 找编译器的顺序没变，配方里设 `TINYUI_QJSC` 即可。
 
 ## 参考
 

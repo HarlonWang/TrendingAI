@@ -1,6 +1,6 @@
 package whl.trending.ai.tinyui
 
-import app.tinyui.Bundle
+import app.tinyui.bundle.Bundle
 import app.tinyui.updates.UpdateEvent
 import app.tinyui.updates.Updates
 import app.tinyui.updates.ktorFetch
@@ -26,7 +26,7 @@ import whl.trending.ai.data.local.globalSettingsManager
 /** Android filesDir/tinyui、iOS Application Support/tinyui */
 internal expect fun tinyuiUpdatesDir(): Path
 
-/** 页面包 `trendingai` 的热下发（tinyui docs/updates.md §4）；通道由设置里的隐藏开关决定 */
+/** 页面包 `trendingai` 的热下发（tinyui docs/updates.md §4）；内置包由构建解析（§1.4），通道默认是构建时的那个，关于页的隐藏开关可覆盖 */
 object TinyUIUpdates {
     const val PKG = "trendingai"
     private const val BASE_URL = "https://updates.tinyui.app/trendingai"
@@ -40,7 +40,7 @@ object TinyUIUpdates {
     suspend fun start() {
         if (state.value != null) return
         val updates = withContext(Dispatchers.Default) {
-            Updates(listOf(embedded()), HOST_VERSION, tinyuiUpdatesDir(), globalSettingsManager.getOrCreateInstallId(), fetch, ::report)
+            Updates(TinyUIBuild.PACKAGES.map { embedded(it) }, TinyUIBuild.HOST_VERSION, tinyuiUpdatesDir(), globalSettingsManager.getOrCreateInstallId(), fetch, ::report)
         }
         state.value = updates
         updates.check()
@@ -55,8 +55,8 @@ object TinyUIUpdates {
     }
 
     @OptIn(ExperimentalResourceApi::class)
-    private suspend fun embedded(): Bundle = Bundle.load { path ->
-        try { Res.readBytes("files/tinyui/$PKG/$path") } catch (e: MissingResourceException) { null }
+    private suspend fun embedded(pkg: String): Bundle = Bundle.load { path ->
+        try { Res.readBytes("files/tinyui/$pkg/$path") } catch (e: MissingResourceException) { null }
     }
 
     // 取包与失败文案归一都在库的 ktorFetch 里（tinyui docs/updates.md §4.1）；通道每次调用时读，切换后不用重建

@@ -26,6 +26,7 @@ import whl.trending.ai.data.model.FavoriteItem
 import whl.trending.ai.data.model.PendingFavoriteOp
 import whl.trending.ai.data.model.QuotaHelpRemoteConfig
 import whl.trending.ai.data.model.SummaryLangOption
+import whl.trending.ai.tinyui.TinyUIBuild
 
 const val TINYUI_CHANNEL_PRODUCTION = "production"
 const val TINYUI_CHANNEL_STAGING = "staging"
@@ -453,10 +454,13 @@ class SettingsManager(private val settings: ObservableSettings) {
         settings.putBoolean(IMMERSIVE_BROWSING_KEY, value)
     }
 
-    /** TinyUI 热下发通道（关于页连点版本号出现的隐藏开关）；下次 check 起生效 */
-    val tinyUIChannel: Flow<String> = settings.getStringFlow(TINYUI_CHANNEL_KEY, TINYUI_CHANNEL_PRODUCTION)
+    /**
+     * TinyUI 热下发通道；下次 check 起生效。没切过时是构建时内置包取自的那个通道（release 包 production，其余 staging），
+     * 关于页连点版本号出现的隐藏开关可以覆盖
+     */
+    val tinyUIChannel: Flow<String> = settings.getStringFlow(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
-    fun currentTinyUIChannel(): String = settings.getString(TINYUI_CHANNEL_KEY, TINYUI_CHANNEL_PRODUCTION)
+    fun currentTinyUIChannel(): String = settings.getString(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
     fun setTinyUIChannel(value: String) {
         settings.putString(TINYUI_CHANNEL_KEY, value)

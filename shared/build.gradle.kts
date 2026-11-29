@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.tinyui)
     kotlin("plugin.serialization") version libs.versions.kotlin.get()
 }
 
@@ -96,13 +97,30 @@ kotlin {
     }
 }
 
+// TinyUI 内置包不入库，由插件在构建时解析进 build 目录（tinyui docs/updates.md §1.4）。
+// 通道：这次构建要打 release 包就取 production，其余取 staging——production 在离线或灰度中会让构建失败，不适合日常 debug 包；
+// 运行时默认查同一个通道（TinyUIBuild.CHANNEL），关于页的隐藏开关可以覆盖。-Ptinyui.channel 可显式指定。
+// 页面源码联调：local.properties 加 tinyui.trendingai.dir=../trendingai-tinyui；F-Droid 用 -P 指向入库的源码快照。
+// iOS 由 Xcode 调 Gradle，任务名不带 Release，看它传进来的 CONFIGURATION
+val releaseRequested = gradle.startParameter.taskNames.any { Regex("(assemble|bundle|package|install)\\w*Release").containsMatchIn(it) } ||
+    providers.environmentVariable("CONFIGURATION").orNull == "Release"
+tinyui {
+    app = "trendingai"
+    hostVersion = providers.gradleProperty("tinyui.hostVersion")
+    channel = providers.gradleProperty("tinyui.channel").orElse(if (releaseRequested) "production" else "staging")
+    generatedPackage = "whl.trending.ai.tinyui"
+    packages {
+        register("trendingai") { publicKey = "BN5p4NkH9v5vRmeEG77xg/3NrMNqG6L92QtNyoNFFlZHJfVYVXh7ew5DTvVyrwHWHjdsFSzyv48tyNgOrYVQcyY=" }
+    }
+}
+
 // HostSnapshotTest 对照 tinyui-host/，-Ptinyui.updateHostSnapshot 时改为写入；
-// EmbeddedPackageTest 是发版检查，-Ptinyui.releaseCheck 时才跑
+// EmbeddedPackageTest 核对这次构建解析到的内置包能跑在本宿主上
 val updateHostSnapshot = providers.gradleProperty("tinyui.updateHostSnapshot")
-val releaseCheck = providers.gradleProperty("tinyui.releaseCheck")
 tasks.withType<Test>().configureEach {
     inputs.files(layout.projectDirectory.dir("tinyui-host")).withPropertyName("hostSnapshots")
-    inputs.dir(layout.projectDirectory.dir("src/commonMain/composeResources/files/tinyui")).withPropertyName("embeddedPackages")
     updateHostSnapshot.orNull?.let { systemProperty("tinyui.updateHostSnapshot", "true") }
-    releaseCheck.orNull?.let { systemProperty("tinyui.releaseCheck", "true") }
+    val embedded = tinyui.embeddedDir
+    inputs.dir(embedded).withPropertyName("embeddedPackages")
+    doFirst { systemProperty("tinyui.embedded", embedded.get().asFile.path) }
 }

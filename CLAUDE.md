@@ -101,7 +101,9 @@
 
 脚本先构建 r2 渠道 release 包（与线上同样开 R8 minify）再装到在线设备（规则见脚本头注释：`ANDROID_SERIAL` > 唯一在线设备 > `SMOKE_AVD` / 唯一 AVD）。日常开发全用 debug 包（不混淆），R8 裁剪类问题只有 release 包能暴露——0.20.0 曾因此启动即崩、发布后才发现（room 2.6.1 老 keep 规则 + R8 full mode 裁掉 WorkDatabase_Impl 构造器）。FAIL 时禁止发布，先按输出排查。
 
-冒烟脚本同时负责 F-Droid 那条构建路径：刷新内置包后跑 `androidApp/src/fdroid/tinyui/sync.sh` 同步页面源码快照（与内置包同一个 commit 提交），再用 `build.sh --out` 从快照重编、对 manifest 哈希。这一步 FAIL 意味着 F-Droid 版会打不出订阅页，同样禁止发布。**快照勿手改**；新增 TinyUI 包时 fdroiddata 配方要加一行 `rm`，见该目录 README 与 `docs/fdroid-tinyui-build.md`。
+**TinyUI 内置包不入库**，由 `shared` 的 Gradle 插件 `app.tinyui` 在构建时解析（tinyui `docs/updates.md` §1.4，本仓配置在 `shared/build.gradle.kts` 的 `tinyui { }`）：打 release 包取 `production` 当前版本，其余取 `staging`；运行时默认查同一个通道，关于页的隐藏开关可覆盖。production 下取不到（当前宿主版本没晋级过、正在灰度、没有网络）即构建失败，所以**发版前先把页面包晋级并放量到 100**。宿主版本只写在 `gradle.properties` 的 `tinyui.hostVersion`；加 1 之后到页面包在新版本下发布之前，从通道取包的构建全都失败，这段时间在 `local.properties` 加 `tinyui.trendingai.dir=../trendingai-tinyui` 从页面源码构建（冒烟的 A7 会拦住带着它发版）。
+
+冒烟脚本同时负责 F-Droid 那条构建路径：F-Droid 不能用通道里编好的字节码，它的配方用 `-Ptinyui.trendingai.dir` 让插件从入库的页面源码快照（`androidApp/src/fdroid/tinyui/source/`）构建。脚本解析出 production 当前版本后跑 `sync.sh` 把快照同步到同一个页面 commit 并提交，再跑 `verify.sh` 从快照编一遍、逐文件对线上那版的哈希。这一步 FAIL 意味着 F-Droid 版的页面会与其他渠道不同，同样禁止发布。**快照勿手改**；新增 TinyUI 包时 fdroiddata 配方要加一行 `gradleprops` 并在 `build:` 里多装一份依赖，见该目录 README 与 `docs/fdroid-tinyui-build.md` §10。
 
 做包大小优化或评估依赖体积影响前，先读 `docs/apk-size-tinyui-baseline.md`——订阅页接入 TinyUI 的 diffuse 拆解基线（+2.2 MiB，96% 是 QuickJS native 库）、复现协议与三条待决项（universal 包多带 ABI、x86 空洞、source map 随包），别重新分析一遍。
 

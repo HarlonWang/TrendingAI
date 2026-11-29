@@ -19,7 +19,7 @@
 
 | 项 | 约定 |
 |---|---|
-| commit | 就是要打 tag 的那个。TinyUI 内置包已刷新并提交（脚本第一步做，有变化会自动 commit） |
+| commit | 就是要打 tag 的那个。TinyUI 页面包已在当前宿主版本下晋级 production 并放量到 100（内置包不入库，构建时从 production 取，取不到即构建失败）；F-Droid 页面源码快照跟着它走（脚本同步，有变化会自动 commit） |
 | 包 | 脚本产出的 r2 渠道 release 包（R8 开启，与线上同配置），本地用 debug 签名。四个渠道只差 `UpdateWrapper` 一个文件，验 r2 即可 |
 | 设备 | 模拟器 `Pixel_10`（Android 17，arm64，**16 KB 页面**）。16 KB 页面设备是硬要求：原生库对齐问题只在这类设备上显形。手动启动时带上 `-http-proxy "$http_proxy"`，否则检查更新直连 GitHub API 不通（脚本自己启动 AVD 时会带） |
 | 装前 | **先卸旧包**。残留的登录态与本地数据会让首启类用例失真 |
@@ -32,8 +32,8 @@
 
 | ID | 断言 | 为什么 |
 |---|---|---|
-| A1 | TinyUI 内置包与 production 当前版本一致；F-Droid 页面源码快照能重编出字节码且哈希与 manifest 一致 | F-Droid 从快照重编，分岔会让 F-Droid 版打不出订阅页 |
-| A2 | `HostSnapshotTest` 与 `EmbeddedPackageTest` 通过 | 宿主接口快照与内置包的发版检查 |
+| A1 | TinyUI 内置包取自 production（解析记录的 `source` 为 `channel`、`channel` 为 `production`）；F-Droid 页面源码快照与它同一个页面 commit，从快照编出的各页字节码与文案哈希和线上那版逐项一致 | 内置包由构建解析，记录是唯一凭据。F-Droid 从快照构建，分岔会让 F-Droid 版的页面与其他渠道不同 |
+| A2 | `HostSnapshotTest` 与 `EmbeddedPackageTest` 通过（对着 production 解析到的那版） | 宿主契约与快照一致；内置包用到的东西本宿主都有 |
 | A3 | 包非 debuggable | 可调试包不得分发 |
 | A4 | `targetSdkVersion` 等于 `libs.versions.toml` 的 `android-targetSdk` | Play 对 targetSdk 有年度下限，构建漂移时在这里拦 |
 | A5 | 包内所有 `.so` 的 ELF LOAD 段对齐 ≥ 16 KB | Play 自 2025-11 起拒绝不支持 16 KB 页面的更新。1.9.3 因 quickjs-kmp 0.1.2 的 4 KB 对齐被拒 |

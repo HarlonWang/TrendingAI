@@ -1,0 +1,12 @@
+hostVersion 8
+tinyui 0.14.1-alpha04
+
+components
+
+capabilities
+  session.signIn
+
+channels
+  app
+
+routes
