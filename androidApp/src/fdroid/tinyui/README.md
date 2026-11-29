@@ -38,7 +38,7 @@ AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
 
 内置包是 App 的地板，框架只要求它与宿主兼容，不要求与线上逐字节一致。从页面源码构建的包按框架的定义不来自任何通道：
 
-- `version` 是 `<F-Droid 构建时刻>-nogit`（快照不是 git 仓库），没有 `hostVersion`。埋点的 `tinyui_version` 在 fdroid 渠道是这个形态，看板上要单独看。
+- `version` 是 `<F-Droid 构建时刻>-<本仓 commit 短 sha>`（快照在本仓的 git 树里，CLI 取到的是宿主仓的 commit，不是页面仓的；页面 commit 看 `SOURCE`），没有 `hostVersion`。埋点的 `tinyui_version` 在 fdroid 渠道是这个形态，看板上要单独看。
 - 热下发照常，新旧按构建时刻比：从打 tag 到 F-Droid 构建之间发布的页面版本会被判为「不比内置新」，等再下一个版本才装。
 - 带 source map（插件对源码构建固定带上），页面失败时能显示 JS 调用栈。
 
