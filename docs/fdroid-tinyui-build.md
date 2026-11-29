@@ -177,19 +177,18 @@ tinyui 0.14 起内置包是宿主构建的一个输入：插件 `app.tinyui` 在
 - 页面源码快照 `androidApp/src/fdroid/tinyui/source/<pkg>/` 与 `sync.sh` 保留。`sync.sh` 改从构建的解析记录（`shared/build/tinyui/resolved/<pkg>.json`）取页面 commit。
 - `build.sh` 删除。编译由插件在 Gradle 里调页面工程自己的 `tinyui embed` 完成，配方只负责装依赖和指路。
 - 配方（完整条目见 `androidApp/src/fdroid/tinyui/README.md`）：去掉 `rm`；加 `gradleprops: tinyui.trendingai.dir=androidApp/src/fdroid/tinyui/source/trendingai`；`build:` 改为在快照里 `npx --yes pnpm install --frozen-lockfile`。`sudo` 装 Node 与 `prebuild` 去 foojay 不变。
-- 「与线上逐字节一致」的校验从 F-Droid 构建时挪到发版冒烟：`verify.sh` 在快照副本里跑同一条安装与 `tinyui embed`，把各页字节码与文案的 sha256 和 production 那版逐项比对。
+- 不再校验「与线上逐字节一致」。发版冒烟对这条路只做与其他渠道相同的检查：带 `-Ptinyui.trendingai.dir=<快照>` 跑 `EmbeddedPackageTest`，确认快照编得出来、编出的包能跑在本宿主上。
 
-### 10.2 与 §3 的取舍差别
+### 10.2 为什么放弃 §3 的逐字节一致
 
-§3 坚持「manifest 用线上原件，只重编 `.jsb`」，理由是本地构建的 manifest 时间戳不定、缺 `hostVersion`、会让热下发误判。插件的源码来源没有这个选项，F-Droid 版的 manifest 就是本地构建的那份，三条理由现在各是什么情况：
+原则：F-Droid 适配框架已有的设计，不为它在框架之外加东西，更不为它改框架。框架对这件事的定义是：
 
-| §3 的理由 | 现状 |
-|---|---|
-| `createdAt` / `version` 是构建时刻，APK 不可复现 | 成立，接受。F-Droid 这里没有启用可复现构建校验 |
-| 缺 `hostVersion`，发版检查不过 | 不再成立：库不读内置包 manifest 的 `hostVersion`，那条发版检查已删，由插件保证 |
-| `createdAt` 比线上同一版本新，热下发判「内置更新，跳过」 | 部分成立：从打 tag 到 F-Droid 构建之间发布的页面版本会被跳过，等下一个更新的版本才装。页面内容与线上同一版时跳过无害 |
+- 内置包是 App 的地板，只要求与宿主兼容；新旧尽力而为，旧一点由首启后的检查补上（tinyui `docs/updates.md` §1.4）。
+- 从页面源码构建的包不来自任何通道，版本号与时间是构建时刻的。
 
-另有两点新变化：`version` 形如 `<构建时刻>-nogit`（快照不是 git 仓库），埋点的 `tinyui_version` 在 fdroid 渠道是这个值，看板按版本看 TinyUI 专题时 fdroid 要单独看；插件对源码构建固定带 source map，页面源码进 APK。
+§3 的「manifest 用线上原件、只重编 `.jsb`、逐页对哈希」是在旧机制（内置包是入库的线上字节）下才有意义的要求。继续维持它，就要在插件之外保留一套只有 F-Droid 用的比对脚本，或者让框架为 F-Droid 加一种模式——两者都试着设计过，都是分叉，放弃。
+
+随之接受的差别（都是源码构建的正常性质）：`version` 形如 `<构建时刻>-nogit`，埋点的 `tinyui_version` 在 fdroid 渠道是这个形态；从打 tag 到 F-Droid 构建之间发布的页面版本会被判为「不比内置新」而跳过，等再下一个版本才装；带 source map。将来若觉得源码构建的包该有别的身份，那是框架层面的问题，在 tinyui 里按它自己的道理讨论。
 
 ### 10.3 切换
 

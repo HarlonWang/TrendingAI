@@ -1,6 +1,6 @@
 # F-Droid：TinyUI 页面从源码构建
 
-F-Droid 不接受编译产物，而其他渠道的 TinyUI 内置包是 Gradle 插件 `app.tinyui` 在构建时从热下发通道取来的字节码（`.jsb`）。所以 fdroid 渠道改用插件的另一种来源：从这里入库的页面源码快照现编（tinyui `docs/updates.md` §1.4）。方案与取舍见 `docs/fdroid-tinyui-build.md`（§10 是现行做法）。
+F-Droid 不接受编译产物，而其他渠道的 TinyUI 内置包是 Gradle 插件 `app.tinyui` 在构建时从热下发通道取来的字节码（`.jsb`）。所以 fdroid 渠道用插件的另一种来源：从这里入库的页面源码快照现编。这是框架给这类渠道的标准做法（tinyui `docs/updates.md` §1.4），与其他渠道只差一个构建参数，本仓不为它另写构建或校验逻辑。背景与取舍见 `docs/fdroid-tinyui-build.md`（§10 是现行做法）。
 
 AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
 
@@ -9,7 +9,6 @@ AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
 | 文件 | 谁调用 | 作用 |
 |---|---|---|
 | `sync.sh` | `scripts/release-smoke.sh` | 按这次构建从 production 解析到的包版本（后缀是页面 commit），把 `source/<pkg>/` 刷新成页面仓库在该 commit 的完整导出（除 `.github/`） |
-| `verify.sh` | `scripts/release-smoke.sh` | 在快照的临时副本里跑与 F-Droid 相同的安装与 `tinyui embed`，把各页字节码与文案的 sha256 与线上那版逐项比对 |
 | `source/<pkg>/` | F-Droid 构建（`-Ptinyui.<pkg>.dir`） | 页面源码快照，**由 `sync.sh` 生成，勿手改**；手改会让哈希对不上，发版冒烟直接失败 |
 | `source/<pkg>/SOURCE` | — | `repo=` 页面仓库地址，`commit=` 完整 commit |
 
@@ -37,9 +36,13 @@ AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
 
 ## 与其他渠道的差别
 
-- **页面字节相同，manifest 不同**。快照与线上是同一个页面 commit、同一份 lockfile，各页 `.jsb` 与文案逐字节一致（`verify.sh` 每次发版核对）。manifest 是 F-Droid 构建时现写的：`version` 形如 `<构建时刻>-nogit`，没有 `hostVersion`。埋点的 `tinyui_version` 在 fdroid 渠道是这个值。
-- **热下发照常**，但从打 tag 到 F-Droid 构建之间发布的页面版本会被判为「不比内置新」而跳过，等下一个更新的版本才装。
-- **带 source map**。插件对源码构建固定带上，F-Droid 的 APK 略大，页面失败时能显示 JS 调用栈。
+内置包是 App 的地板，框架只要求它与宿主兼容，不要求与线上逐字节一致。从页面源码构建的包按框架的定义不来自任何通道：
+
+- `version` 是 `<F-Droid 构建时刻>-nogit`（快照不是 git 仓库），没有 `hostVersion`。埋点的 `tinyui_version` 在 fdroid 渠道是这个形态，看板上要单独看。
+- 热下发照常，新旧按构建时刻比：从打 tag 到 F-Droid 构建之间发布的页面版本会被判为「不比内置新」，等再下一个版本才装。
+- 带 source map（插件对源码构建固定带上），页面失败时能显示 JS 调用栈。
+
+发版冒烟对这条路的检查与其他渠道是同一个：带 `-Ptinyui.<pkg>.dir=<快照>` 跑 `EmbeddedPackageTest`，确认快照编得出来、编出的包能跑在本宿主上。
 
 ## 新增一个 TinyUI 包
 

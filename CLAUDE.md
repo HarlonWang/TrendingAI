@@ -103,7 +103,7 @@
 
 **TinyUI 内置包不入库**，由 `shared` 的 Gradle 插件 `app.tinyui` 在构建时解析（tinyui `docs/updates.md` §1.4，本仓配置在 `shared/build.gradle.kts` 的 `tinyui { }`）：打 release 包取 `production` 当前版本，其余取 `staging`；运行时默认查同一个通道，关于页的隐藏开关可覆盖。production 下取不到（当前宿主版本没晋级过、正在灰度、没有网络）即构建失败，所以**发版前先把页面包晋级并放量到 100**。宿主版本只写在 `gradle.properties` 的 `tinyui.hostVersion`；加 1 之后到页面包在新版本下发布之前，从通道取包的构建全都失败，这段时间在 `local.properties` 加 `tinyui.trendingai.dir=../trendingai-tinyui` 从页面源码构建（冒烟的 A7 会拦住带着它发版）。
 
-冒烟脚本同时负责 F-Droid 那条构建路径：F-Droid 不能用通道里编好的字节码，它的配方用 `-Ptinyui.trendingai.dir` 让插件从入库的页面源码快照（`androidApp/src/fdroid/tinyui/source/`）构建。脚本解析出 production 当前版本后跑 `sync.sh` 把快照同步到同一个页面 commit 并提交，再跑 `verify.sh` 从快照编一遍、逐文件对线上那版的哈希。这一步 FAIL 意味着 F-Droid 版的页面会与其他渠道不同，同样禁止发布。**快照勿手改**；新增 TinyUI 包时 fdroiddata 配方要加一行 `gradleprops` 并在 `build:` 里多装一份依赖，见该目录 README 与 `docs/fdroid-tinyui-build.md` §10。
+F-Droid 不能用通道里编好的字节码，按框架给这类渠道的做法走：配方用 `-Ptinyui.trendingai.dir` 让同一个插件从入库的页面源码快照（`androidApp/src/fdroid/tinyui/source/`）构建，除这一个参数外与其他渠道没有差别，本仓不为它另写构建或校验逻辑。冒烟脚本解析出 production 当前版本后跑 `sync.sh` 把快照同步到同一个页面 commit 并提交，再带同样的参数跑一遍 `EmbeddedPackageTest`；FAIL 意味着 F-Droid 版的页面会打不开，同样禁止发布。源码构建的包按框架的定义不来自任何通道（版本号是构建时刻加 `nogit`），不要求与线上逐字节一致，别再加哈希比对。**快照勿手改**；新增 TinyUI 包时 fdroiddata 配方要加一行 `gradleprops` 并在 `build:` 里多装一份依赖，见该目录 README 与 `docs/fdroid-tinyui-build.md` §10。
 
 做包大小优化或评估依赖体积影响前，先读 `docs/apk-size-tinyui-baseline.md`——订阅页接入 TinyUI 的 diffuse 拆解基线（+2.2 MiB，96% 是 QuickJS native 库）、复现协议与三条待决项（universal 包多带 ABI、x86 空洞、source map 随包），别重新分析一遍。
 

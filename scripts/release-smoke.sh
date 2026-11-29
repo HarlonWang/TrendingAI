@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 发版冒烟的脚本部分。规格、用例表与执行记录在 docs/smoke-test-spec.md，本脚本只负责其中能确定性判定的条目：
-#   第一层产物断言 A1–A7（TinyUI 内置包取自 production 且 F-Droid 快照编得出同样的字节、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖）
+#   第一层产物断言 A1–A7（TinyUI 内置包取自 production 且 F-Droid 快照编得出能用的内置包、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖）
 #   第二层 S01（启动不崩、无兼容弹窗、无 R8 特征异常）与 S08 的兜底（聊天页输入框渲染）
 # 脚本 PASS 之后还要按规格文档走 S02–S10，全过才打 tag。用法：scripts/release-smoke.sh
 # 设备：ANDROID_SERIAL 指定的那台；否则唯一在线的设备（模拟器、真机均可）；都没有时启动 SMOKE_AVD，
@@ -27,7 +27,7 @@ if [ -f local.properties ]; then
 fi
 
 # TinyUI 内置包不入库（tinyui docs/updates.md §1.4）：release 构建由插件从 production 解析，取不到（当前宿主版本下没晋级过、
-# 正在灰度、没有网络）即构建失败。这里先单独解析一次，后面的快照同步、F-Droid 路径检查与发版单测都对着这一版
+# 正在灰度、没有网络）即构建失败。这里先单独解析一次，后面的快照同步与发版单测都对着这一版
 RESOLVED="shared/build/tinyui/resolved"
 # F-Droid 构建时从这份页面源码快照编内置包（docs/fdroid-tinyui-build.md），快照必须跟着 production 当前版本走
 FDROID_TINYUI="androidApp/src/fdroid/tinyui"
@@ -49,15 +49,18 @@ if [ -n "$(git status --porcelain -- "$FDROID_TINYUI/source")" ]; then
   echo "    已提交快照"
 fi
 
-echo "==> F-Droid 构建路径检查（从快照编内置包，逐文件哈希须与 production 那版一致）"
-fdroid_log=$(mktemp)
-if ! "$FDROID_TINYUI/verify.sh" > "$fdroid_log" 2>&1; then
-  tail -30 "$fdroid_log"
-  echo "FAIL: F-Droid 构建路径不通或与线上不一致，F-Droid 版的 TinyUI 页会与其他渠道不同——禁止发版"
+# F-Droid 的配方用 -Ptinyui.<包>.dir 让同一个插件从快照编内置包；这里带同样的参数跑同一个内置包检查，不另写逻辑。
+# 跑完 build 目录里是快照编出的包，下一步不带参数时插件会重新从 production 取
+echo "==> F-Droid 构建路径检查（从快照编内置包，跑同一个 EmbeddedPackageTest）"
+fdroid_props=()
+for src in "$FDROID_TINYUI"/source/*/; do
+  (cd "$src" && npx --yes pnpm install --frozen-lockfile >/dev/null)
+  fdroid_props+=("-Ptinyui.$(basename "$src").dir=${src%/}")
+done
+if ! ./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.channel=production "${fdroid_props[@]}" -q; then
+  echo "FAIL: 快照编不出能跑在本宿主上的内置包，F-Droid 版的 TinyUI 页会打不开——禁止发版"
   exit 1
 fi
-grep -E '^    ok |^PASS' "$fdroid_log"
-rm -f "$fdroid_log"
 
 echo "==> TinyUI 发版检查（宿主快照、内置包）"
 ./gradlew :shared:testAndroidHostTest --tests 'whl.trending.ai.tinyui.HostSnapshotTest' --tests 'whl.trending.ai.tinyui.EmbeddedPackageTest' -Ptinyui.channel=production -q

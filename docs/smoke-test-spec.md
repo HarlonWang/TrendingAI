@@ -32,7 +32,7 @@
 
 | ID | 断言 | 为什么 |
 |---|---|---|
-| A1 | TinyUI 内置包取自 production（解析记录的 `source` 为 `channel`、`channel` 为 `production`）；F-Droid 页面源码快照与它同一个页面 commit，从快照编出的各页字节码与文案哈希和线上那版逐项一致 | 内置包由构建解析，记录是唯一凭据。F-Droid 从快照构建，分岔会让 F-Droid 版的页面与其他渠道不同 |
+| A1 | TinyUI 内置包取自 production（解析记录的 `source` 为 `channel`、`channel` 为 `production`）；F-Droid 页面源码快照同步到同一个页面 commit，带 `-Ptinyui.<包>.dir` 从快照编出的内置包通过 `EmbeddedPackageTest` | 内置包由构建解析，记录是唯一凭据。F-Droid 用同一个插件从快照构建，快照编不出来或用到宿主没有的东西，F-Droid 版的页面会打不开 |
 | A2 | `HostSnapshotTest` 与 `EmbeddedPackageTest` 通过（对着 production 解析到的那版） | 宿主契约与快照一致；内置包用到的东西本宿主都有 |
 | A3 | 包非 debuggable | 可调试包不得分发 |
 | A4 | `targetSdkVersion` 等于 `libs.versions.toml` 的 `android-targetSdk` | Play 对 targetSdk 有年度下限，构建漂移时在这里拦 |
