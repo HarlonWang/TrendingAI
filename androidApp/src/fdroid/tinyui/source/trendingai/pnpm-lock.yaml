@@ -9,18 +9,18 @@ importers:
   .:
     dependencies:
       tinyui-core:
-        specifier: 0.9.0
-        version: 0.9.0
+        specifier: 0.14.1-alpha04
+        version: 0.14.1-alpha04
       tinyui-native:
-        specifier: 0.9.0
-        version: 0.9.0
+        specifier: 0.14.1-alpha04
+        version: 0.14.1-alpha04
     devDependencies:
       '@material-symbols/svg-400':
         specifier: 0.47.5
         version: 0.47.5
       tinyui-cli:
-        specifier: 0.9.0
-        version: 0.9.0
+        specifier: 0.14.1-alpha04
+        version: 0.14.1-alpha04(typescript@7.0.2)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -306,23 +306,23 @@ packages:
   '@oxc-project/types@0.150.0':
     resolution: {integrity: sha512-rDS5/31E9HfPl/CIzGrn0DOlvBbXFseQ5URJ9sYMfstbKLD/c6Gm9vmRzRGDdAXyOIL4zmO37lc9RIwYqVruZw==}
 
-  '@qjsc-kmp/darwin-arm64@0.1.2':
-    resolution: {integrity: sha512-WWl+kN3GGl3mvHZl7vWfyfskEwrsZoQ3FOgKTb1KHDx4aGuv6/Qd0y38JYNgG9nQuTPT/wBXROY2HOYaLlD5HQ==}
+  '@qjsc-kmp/darwin-arm64@0.2.0':
+    resolution: {integrity: sha512-PkiQw600I/3KHcZMLxLv6ZSxeQZxAKqtInFVUlkpJo4rHHcUo7BRv1IAS1DfU2czm6r/IuAw3LvEKekx9ay4Zw==}
     cpu: [arm64]
     os: [darwin]
 
-  '@qjsc-kmp/darwin-x64@0.1.2':
-    resolution: {integrity: sha512-Dw2WBaYPgbD5N7yCz8iSEpLoMlfPddnmwH6EzQItHsmBXnmf4pAO6MYfvfOwQ5wYbypjyvPT9vXOUh61mVE5Rg==}
+  '@qjsc-kmp/darwin-x64@0.2.0':
+    resolution: {integrity: sha512-91zdJAliAQMUO33fh9UMPy4L6wZnAIczeOi3TPpEkp9Y8UZenIxSNApEbAPTkbaFu/9A81bPtOZ/FJ2rO7gAxA==}
     cpu: [x64]
     os: [darwin]
 
-  '@qjsc-kmp/linux-arm64@0.1.2':
-    resolution: {integrity: sha512-2qHMVnAR0psnok/5/QnAXVqgpvk8g3H71uIxIx7IGtKd9DIUB7b4UuF92nAPpoW6l5bOtiOeN6oHcuKAafopFg==}
+  '@qjsc-kmp/linux-arm64@0.2.0':
+    resolution: {integrity: sha512-RkzczF7suE6vvBIYk+UBuVOGELhPBJ/PUa6HaauTS0UIDJM0L4tbgIbY48GDFiRZqPGvYGSVFtn7Mqi3AwyIbw==}
     cpu: [arm64]
     os: [linux]
 
-  '@qjsc-kmp/linux-x64@0.1.2':
-    resolution: {integrity: sha512-vs9ITUQccN4R39O3KaPKszElXpxYg4Ts+WFqvBWbI127lh5gLGvy3QdG3tSvnIA4aYbJTl7Tv52WE4Pt/Ivi7A==}
+  '@qjsc-kmp/linux-x64@0.2.0':
+    resolution: {integrity: sha512-O4CMtVq6RE1XldMN3ICVQZ5X1XBIEAUtjZ4PmeA72TkjURF48W5sPfRgJotWs4V1RC+zpvtCfn0U7r6am/Sokg==}
     cpu: [x64]
     os: [linux]
 
@@ -458,25 +458,34 @@ packages:
     resolution: {integrity: sha512-zwajKw1GUa57IOdafIS7/yOObGF2NihwIfZfs5yJTRprMSkiwhWOc/k+n8bwnUPbHr2/XsjfBO8KyTPaW3VpWg==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  qjsc-kmp@0.1.2:
-    resolution: {integrity: sha512-JDx7fslSos8pHww+/GAst8yqhwhxu3ThUYsn+3xq9P9Nf8JobeSJJsiBoHMBoKSLFmVxwcI/6r+NA84LLn5kQg==}
+  qjsc-kmp@0.2.0:
+    resolution: {integrity: sha512-pmrh4F1E2HiyIDckrL9lbv1j9AdfbJb5691nVhSEV1yytKT2zyOM22Be3uIU+EueyytZNxk8h1iVS02tDHyZcA==}
     engines: {node: '>=18'}
     hasBin: true
 
-  tinyui-cli@0.9.0:
-    resolution: {integrity: sha512-yts019o3FM7XvCR64EIOZUGgBuhfbR1In3am9XnNYy+j0mtK+rqMaXgeaRwvZSaJO977n0Lxmdb+hUZRL3T34Q==}
+  tinyui-cli@0.14.1-alpha04:
+    resolution: {integrity: sha512-9LHPiIXJDLG9F+XlbcRLU4wQZljYyBl5UujHnZDG6TO9I+8MmZB4A1tK5fRpHGsk6D8k5eFz+hoiIs/HofJ0vw==}
     hasBin: true
+    peerDependencies:
+      typescript: '>=7.0.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
-  tinyui-core@0.9.0:
-    resolution: {integrity: sha512-qwco0OxwMS4Ni+R77cnRgMemPvn7FRrhhvPpvO5cUMjN3QA9EHBqWzAFQ1cZ5ekKYFFeRwA80zhhewARF2h1eg==}
+  tinyui-core@0.14.1-alpha04:
+    resolution: {integrity: sha512-tJA/VJigxBj5b3nB+VCkUGnnWSqnLlcIrmPjXzccbt8BMo3Pxbc2Uzre8RILj1SzJOfxcEhgcX19fU0PrWiXSw==}
 
-  tinyui-native@0.9.0:
-    resolution: {integrity: sha512-r1jOuxCy0XQHniDeBSTmqwNJlVDTn57MMs/IkXr9lohlhsXqZsr/1NgvZYNVr/BqXXt70qDMlwL2SYbIttX1uQ==}
+  tinyui-native@0.14.1-alpha04:
+    resolution: {integrity: sha512-QfMRcJ6vEJvu/MEO80eOGw6gwhtASILl+gdfr83zTPJdM3DIv4SIE2dX8JlfvIiMVSqHLwnjcGkOWtlaDxV+DA==}
 
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
+
+  undici@7.30.0:
+    resolution: {integrity: sha512-dkrQXeHSaoamnItlYbmzG0wFYrM0ZwDxCIg0A7aKjTyyhh9svRzCNFEzV+Vm05/yehjCzjDZ31KXfGEjYSztDQ==}
+    engines: {node: '>=20.18.1'}
 
 snapshots:
 
@@ -621,16 +630,16 @@ snapshots:
 
   '@oxc-project/types@0.150.0': {}
 
-  '@qjsc-kmp/darwin-arm64@0.1.2':
+  '@qjsc-kmp/darwin-arm64@0.2.0':
     optional: true
 
-  '@qjsc-kmp/darwin-x64@0.1.2':
+  '@qjsc-kmp/darwin-x64@0.2.0':
     optional: true
 
-  '@qjsc-kmp/linux-arm64@0.1.2':
+  '@qjsc-kmp/linux-arm64@0.2.0':
     optional: true
 
-  '@qjsc-kmp/linux-x64@0.1.2':
+  '@qjsc-kmp/linux-x64@0.2.0':
     optional: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
@@ -750,25 +759,28 @@ snapshots:
       '@oxc-parser/binding-win32-ia32-msvc': 0.150.0
       '@oxc-parser/binding-win32-x64-msvc': 0.150.0
 
-  qjsc-kmp@0.1.2:
+  qjsc-kmp@0.2.0:
     optionalDependencies:
-      '@qjsc-kmp/darwin-arm64': 0.1.2
-      '@qjsc-kmp/darwin-x64': 0.1.2
-      '@qjsc-kmp/linux-arm64': 0.1.2
-      '@qjsc-kmp/linux-x64': 0.1.2
+      '@qjsc-kmp/darwin-arm64': 0.2.0
+      '@qjsc-kmp/darwin-x64': 0.2.0
+      '@qjsc-kmp/linux-arm64': 0.2.0
+      '@qjsc-kmp/linux-x64': 0.2.0
 
-  tinyui-cli@0.9.0:
+  tinyui-cli@0.14.1-alpha04(typescript@7.0.2):
     dependencies:
       esbuild: 0.28.2
       magic-string: 1.4.1
       oxc-parser: 0.150.0
-      qjsc-kmp: 0.1.2
+      qjsc-kmp: 0.2.0
+      undici: 7.30.0
+    optionalDependencies:
+      typescript: 7.0.2
 
-  tinyui-core@0.9.0: {}
+  tinyui-core@0.14.1-alpha04: {}
 
-  tinyui-native@0.9.0:
+  tinyui-native@0.14.1-alpha04:
     dependencies:
-      tinyui-core: 0.9.0
+      tinyui-core: 0.14.1-alpha04
 
   typescript@7.0.2:
     optionalDependencies:
@@ -792,3 +804,5 @@ snapshots:
       '@typescript/typescript-sunos-x64': 7.0.2
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
+
+  undici@7.30.0: {}
