@@ -176,7 +176,7 @@ tinyui 0.14 起内置包是宿主构建的一个输入：插件 `app.tinyui` 在
 
 - 页面源码快照 `androidApp/src/fdroid/tinyui/source/<pkg>/` 与 `sync.sh` 保留。`sync.sh` 改从构建的解析记录（`shared/build/tinyui/resolved/<pkg>.json`）取页面 commit。
 - `build.sh` 删除。编译由插件在 Gradle 里调页面工程自己的 `tinyui embed` 完成，配方只负责装依赖和指路。
-- 配方（完整条目见 `androidApp/src/fdroid/tinyui/README.md`）：去掉 `rm`；加 `gradleprops: tinyui.trendingai.dir=androidApp/src/fdroid/tinyui/source/trendingai`；`build:` 改为在快照里 `npx --yes pnpm install --frozen-lockfile`。`sudo` 装 Node 与 `prebuild` 去 foojay 不变。
+- 配方（完整条目见 `androidApp/src/fdroid/tinyui/README.md`）：去掉 `rm`；加 `gradleprops: tinyui.trendingai.dir=androidApp/src/fdroid/tinyui/source/trendingai`；`build:` 改为在快照里 `npx --yes pnpm install --frozen-lockfile`。`sudo` 装 Node 不变；`prebuild` 去 foojay 那一步随仓库删掉该插件而取消（见 §10.3 末）。
 - 不再校验「与线上逐字节一致」。发版冒烟对这条路只做与其他渠道相同的检查：带 `-Ptinyui.trendingai.dir=<快照>` 跑 `EmbeddedPackageTest`，确认快照编得出来、编出的包能跑在本宿主上。
 
 ### 10.2 为什么放弃 §3 的逐字节一致
@@ -202,6 +202,8 @@ bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本�
 - 第一版配方被 `fdroid lint` 与 `fdroid rewritemeta` 拒绝：`build` 里不能写 `cd … &&`，要用 `pushd` / `popd` 分行；`gradleprops` 要排在 `build` 之后。README 里的是改后的写法，改后第二轮流水线 9 个 job 全部通过
 - `weblate merge conflict` 失败是探测分支基于过期的 fork master 所致，与配方无关
 - CI 产出的 APK 装到 Pixel_10（16 KB 页面）：启动为 `Running(source=EMBEDDED)`，检查更新为 `Skipped(OLDER_THAN_EMBEDDED)`（线上同一版的 `createdAt` 早于 F-Droid 的构建时刻），订阅页与数据来源页渲染正常。顺带观察到包内各页字节码与文案的 sha256 与 production 那版相同——不是要求，只是说明同一 commit、同一 lockfile 在 F-Droid 的环境里编出的字节没有漂移
+
+实测之后从 `settings.gradle.kts` 删掉了 foojay toolchain resolver 插件：它是 2026-09-01 升 AGP 9.3.2 时带进来的，本仓没有任何模块声明 JDK toolchain，也没有 daemon JVM 配置，从未生效；F-Droid 不允许构建时自动下载 JDK，所以 1.6.0 起每条配方都用 `prebuild` 的 `sed` 把它删掉。仓库里删了之后配方不再需要 `prebuild`，效果与 `sed` 相同，没有为此重跑 fork。
 
 正式的 MR 等发版有了 tag 之后提，配方照 README，只换 `commit` 与版本号，同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。
 

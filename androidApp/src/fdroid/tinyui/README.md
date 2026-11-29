@@ -24,7 +24,6 @@ AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
       - apt-get install -y nodejs npm
     gradle:
       - fdroid
-    prebuild: sed -i -e '/foojay/d' ../settings.gradle.kts
     build:
       - pushd src/fdroid/tinyui/source/trendingai
       - npx --yes pnpm install --frozen-lockfile
@@ -33,7 +32,7 @@ AGP 不认识 flavor 目录下的 `tinyui/`，这里的东西不进任何 APK。
       - tinyui.trendingai.dir=androidApp/src/fdroid/tinyui/source/trendingai
 ```
 
-这份配方 2026-11-29 在 fdroiddata fork 的 CI 上实测通过（`docs/fdroid-tinyui-build.md` §10.3）。写法上有两处是 fdroiddata 的检查要求的，别改回去：`build` 里不能写 `cd … &&`（`fdroid lint` 拒绝，用 `pushd` / `popd` 分行）；`gradleprops` 要排在 `build` 之后（`fdroid rewritemeta` 的字段顺序）。
+这份配方 2026-11-29 在 fdroiddata fork 的 CI 上实测通过（`docs/fdroid-tinyui-build.md` §10.3）。实测时还带着 `prebuild: sed -i -e '/foojay/d' ../settings.gradle.kts`：1.10.0 及之前的 `settings.gradle.kts` 启用了 foojay toolchain resolver（会让 Gradle 自动下载 JDK，F-Droid 不允许），配方每次构建前把那行删掉。该插件本仓从未用到，已从仓库删除，之后的版本不需要这一步；它做的事与 `sed` 相同，所以没有为此重跑 fork。写法上有两处是 fdroiddata 的检查要求的，别改回去：`build` 里不能写 `cd … &&`（`fdroid lint` 拒绝，用 `pushd` / `popd` 分行）；`gradleprops` 要排在 `build` 之后（`fdroid rewritemeta` 的字段顺序）。
 
 - `gradleprops` 的路径相对仓库根目录。用 `-P` 明说，插件才允许 release 构建（production 通道）从页面源码编内置包；写在 `local.properties` 里的同名配置会让 release 构建失败。
 - 装依赖放在 `build:`，在扫描器之后执行：`node_modules` 里有 esbuild、oxc-parser、qjsc-kmp 的预编译二进制。
