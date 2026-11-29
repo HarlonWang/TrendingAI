@@ -205,7 +205,7 @@ bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本�
 
 实测之后从 `settings.gradle.kts` 删掉了 foojay toolchain resolver 插件：它是 2026-09-01 升 AGP 9.3.2 时带进来的，本仓没有任何模块声明 JDK toolchain，也没有 daemon JVM 配置，从未生效；F-Droid 不允许构建时自动下载 JDK，所以 1.6.0 起每条配方都用 `prebuild` 的 `sed` 把它删掉。仓库里删了之后配方不再需要 `prebuild`，效果与 `sed` 相同，没有为此重跑 fork。
 
-正式的 MR 等发版有了 tag 之后提，配方照 README，只换 `commit` 与版本号，同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。
+正式的 MR：1.11.0 发版后先把 fork 的 master 同步到上游，用真实 tag 与不带 `prebuild` 的配方在 fork 上再跑一遍（12 个 job 全过，https://gitlab.com/HarlonWang/fdroiddata/-/pipelines/3128917251 ），然后提了 fdroiddata !59734（2026-11-29），同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。合入之前 F-Droid 上停在 1.10.0。
 
 ### 10.4 迭代场景（取代 §6）
 
