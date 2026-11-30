@@ -38,6 +38,7 @@ import trendingai.shared.generated.resources.tinyui_channel
 import wang.harlon.appsettings.AboutScreen
 import wang.harlon.appsettings.about.UpdateStatus
 import whl.trending.ai.core.ProSponsor
+import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.data.local.TINYUI_CHANNEL_PRODUCTION
 import whl.trending.ai.data.local.TINYUI_CHANNEL_STAGING
 import whl.trending.ai.data.local.globalSettingsManager
@@ -62,13 +63,16 @@ fun TrendingAboutScreen(onBack: () -> Unit) {
     }
 
     AboutScreen(onBack = onBack, onVersionClick = { versionTaps++ }) {
-        item(
-            icon = Icons.Default.VolunteerActivism,
-            title = { Text(stringResource(Res.string.donate)) },
-            // 打开弹窗不埋点：赞助点击统一由 ProSponsor.openSponsorPage 报
-            // upsell_clicked(target=sponsor)，这里再报一条会让转化率分母翻倍
-            onClick = { showDonateDialog = true },
-        )
+        // 商店结算构建不放赞助入口：GitHub Sponsors 换的是同一份 Pro，商店付款政策把它算作外部购买
+        if (StoreBillingHolder.instance == null) {
+            item(
+                icon = Icons.Default.VolunteerActivism,
+                title = { Text(stringResource(Res.string.donate)) },
+                // 打开弹窗不埋点：赞助点击统一由 ProSponsor.openSponsorPage 报
+                // upsell_clicked(target=sponsor)，这里再报一条会让转化率分母翻倍
+                onClick = { showDonateDialog = true },
+            )
+        }
         if (showTinyUIChannel) {
             item(
                 icon = Icons.Default.Science,

@@ -19,7 +19,7 @@ Play 渠道的订阅走 Google Play 结算，其余渠道（官网 / GitHub / F-
 - **Play 结算库只能由 `androidApp` 的 `playImplementation` 带入，实现只放 `androidApp/src/play`。** 它是非自由依赖，进了 `shared` 或别的 flavor，F-Droid 会拒收（冒烟 A8 拦 r2 包）。`shared` 只有接口 `core/billing/StoreBilling.kt`，由各 flavor 的 `StoreBillingInstaller.kt` 注入或留空。RevenueCat 的 Play 公开 key 在 play 那份文件里，置空即整体回落 Paddle。
 - **权益只认服务端**：购买成功后等 RevenueCat webhook 落库，`/api/me` 的 `pro` 才是真相；客户端不因为购买回调成功就写本地 isPro。购买身份（RevenueCat 的 app_user_id）就是登录的 `user_id`，所以购买仍强制登录。
 - 订阅页（TinyUI）经宿主能力 `trendingai.store.plans` / `purchase` / `restore` 用它。**三个能力所有渠道都注册**，不走商店的构建答 `store: null`，宿主契约不随渠道分叉。
-- **商店结算构建里不得出现任何 Paddle 链接**（收银台、客户门户）：Play 付款政策把它们算作外部购买。Paddle 来源的 Pro 在 play 包上只显示一行「订阅来自网页」（`ManageSubscriptionItem`）。
+- **商店结算构建里不得出现任何 Paddle 链接**（收银台、客户门户）：Play 付款政策把它们算作外部购买。Paddle 来源的 Pro 在 play 包上只显示一行「订阅来自网页」（`ManageSubscriptionItem`）。关于页的 GitHub Sponsors 赞助入口同理不显示（换的是同一份 Pro）。
 - 商店分支的文案在服务端 `pro_paywall.play_store` / `app_store`；退款说明不能沿用 Paddle 的 14 天承诺。
 - debug 包的 applicationId 带 `.debug`，Play 不认，买不了；验购买要 play 渠道的 release 签名包走内部测试轨道（`docs/smoke-test-spec.md` 的「改到时才验」）。
 
