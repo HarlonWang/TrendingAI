@@ -191,6 +191,7 @@
     <string name="account_pro_active">你已是 Pro 会员，感谢支持！</string>
     <string name="account_manage_subscription">管理订阅</string>
     <string name="account_manage_subscription_hint">更改支付方式或取消续费</string>
+    <string name="account_subscription_via_web">你的 Pro 订阅来自网页，在本设备同样有效</string>
     <string name="subscription_title">升级 Pro</string>
     <string name="subscription_period_end">%1$s 到期</string>
     <string name="subscription_cancel_scheduled">已约定到期后不再续费</string>

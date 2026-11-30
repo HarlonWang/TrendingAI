@@ -191,6 +191,7 @@
     <string name="account_pro_active">You&apos;re a Pro member — thanks for the support!</string>
     <string name="account_manage_subscription">Manage subscription</string>
     <string name="account_manage_subscription_hint">Change payment method or cancel renewal</string>
+    <string name="account_subscription_via_web">Your Pro subscription was purchased on the web and works here too</string>
     <string name="subscription_title">Upgrade to Pro</string>
     <string name="subscription_period_end">Renews %1$s</string>
     <string name="subscription_cancel_scheduled">Set to stop renewing at the end of this period</string>

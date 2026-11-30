@@ -189,6 +189,9 @@ dependencies {
     // updater 仅 github / r2 两个独立分发渠道需要（play/fdroid 由各自商店管更新）
     "githubImplementation"(project(":androidLibrary:updater"))
     "r2Implementation"(project(":androidLibrary:updater"))
+    // Google Play 结算（经 RevenueCat）只进 play flavor：它带入 Play 结算库与 BILLING 权限，
+    // 是非自由依赖，进了别的渠道 F-Droid 会拒收（scripts/release-smoke.sh 有断言）
+    "playImplementation"(libs.revenuecat.purchases)
     // 每日 Picks 本地通知：纯 AlarmManager 方案，不依赖 GMS/FCM，四渠道（含 F-Droid）通用
     implementation(project(":androidLibrary:notifier"))
     implementation(libs.androidx.lifecycle.process)

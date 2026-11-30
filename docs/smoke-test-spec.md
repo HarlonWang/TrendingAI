@@ -39,6 +39,7 @@
 | A5 | 包内所有 `.so` 的 ELF LOAD 段对齐 ≥ 16 KB | Play 自 2025-11 起拒绝不支持 16 KB 页面的更新。1.9.3 因 quickjs-kmp 0.1.2 的 4 KB 对齐被拒 |
 | A6 | `native-code` 含 `arm64-v8a` | 唯一的第三方原生库 `libquickjs_kmp.so` 漏打 ABI 时订阅页会崩 |
 | A7 | `local.properties` 没有库的 `<库>.dir` 覆盖（`sdk` / `ndk` / `cmake` 除外） | 有覆盖时本机走 composite build 编本地源码，CI 走 Maven 坐标，冒烟测的不是要发出去的字节，分岔不报错。1.10.0 冒烟时 `appsettings-kmp.dir` 还在，靠事后核对本地仓与 0.2.1 无源码差异才放行 |
+| A8 | r2 包没有 `com.android.vending.BILLING` 权限，包内没有 `billingclient` 的文件 | Play 结算库（经 RevenueCat）是非自由依赖，只由 `playImplementation` 带入；漏进别的渠道 F-Droid 会拒收。fdroid / github 与 r2 共用同一套依赖声明，验一个即可 |
 
 ## 第二层：设备冒烟
 
@@ -87,6 +88,7 @@ tag 推出、CI 出包之后做。不挡发版，但要做，否则这两类问�
 | 登录全流程（限流、验证码错误、过期、GitHub OAuth、绑定冲突） | 改到登录 / 鉴权 / loginbase 版本 | `TrendingProjects/auth-regression-checklist.md`，整份 |
 | Star、GitHub 个人页 | 改到 GitHub token 链路 | 需要绑了 GitHub 的账号，演示账号不行 |
 | Paddle 下单、管理订阅 | 改到订阅页下单逻辑或 Paddle 集成 | 用 Paddle 沙盒 |
+| Google Play 下单、恢复购买、管理订阅 | 改到商店结算（`core/billing`、`androidApp/src/play`、订阅页的商店分支、宿主的 `trendingai.store.*` 能力）或 RevenueCat 版本 | 必须是 play 渠道的 release 签名包经 Play 内部测试轨道安装（debug 包的 applicationId 带 `.debug`，Play 不认），用许可测试账号：买年付 → 订阅页原地变 Pro 致谢、账户页「管理订阅」跳 Play 订阅页；在 Play 里取消 → 回来副标题变「到期后不再续费」；卸载重装后「恢复购买」拿回 Pro。另验 Paddle 来源的 Pro 账号在 play 包上只显示「订阅来自网页」、没有任何外链 |
 | 每日精选通知 | 改到 `DailyPicksNotifier` 或 WorkManager 接线 | 设置里开通知，把系统时间拨过调度点 |
 | 收藏、README 渲染、原文 WebView | 改到 `ui/favorites`、`ui/detail`、`ui/webview` | 手动点一遍 |
 | 招聘专题 | 改到 `ui/hiring` 或服务端招聘接口 | 进专题，切月份与筛选维度 |

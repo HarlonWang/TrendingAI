@@ -3,7 +3,7 @@ package whl.trending.ai.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Paddle 订阅相关的响应模型（后端 `src/api/billing.js`）。身份键是 `app_users.user_id`。 */
+/** 订阅相关的响应模型：Paddle 与商店（Google Play / App Store）（后端 `src/api/billing.js`）。身份键是 `app_users.user_id`。 */
 
 /** POST /api/billing/checkout 响应；[url] 必须在应用外打开，见 [whl.trending.ai.core.ProCheckout.openCheckout]。 */
 @Serializable
@@ -16,6 +16,19 @@ data class CheckoutResponse(
 @Serializable
 data class SubscriptionResponse(
     val subscription: PaddleSubscription? = null,
+    /** Google Play / App Store 订阅（经 RevenueCat 落库）；老服务端不下发。 */
+    val google: StoreSubscription? = null,
+    val apple: StoreSubscription? = null,
+    /** 当前生效的那一路：`apple` / `google` / `paddle`，都不生效为 null（Sponsors 的 Pro 也是 null）。 */
+    val source: String? = null,
+)
+
+/** 一条商店订阅的落库快照，只服务「管理订阅」行的展示；权益同样只看 `/api/me` 的 `pro`。 */
+@Serializable
+data class StoreSubscription(
+    /** active / cancelled（已关自动续费，仍可用到期末）/ billing_issue / expired / refunded */
+    val status: String,
+    @SerialName("expires_at") val expiresAt: String? = null,
 )
 
 /**

@@ -1,0 +1,15 @@
+hostVersion 9
+tinyui 0.14.1-alpha04
+
+components
+
+capabilities
+  session.signIn
+  trendingai.store.plans
+  trendingai.store.purchase
+  trendingai.store.restore
+
+channels
+  app
+
+routes

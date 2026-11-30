@@ -2,6 +2,7 @@ package whl.trending.ai.data.repository
 
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.setAnalyticsUser
+import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.core.analytics.track
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeResponse
@@ -36,6 +37,8 @@ open class UserRepository(private val api: TrendingApi = TrendingApi()) {
             globalSettingsManager.setIsPro(me.pro)
             // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
             setAnalyticsUser(me.user.userId)
+            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）
+            StoreBillingHolder.instance?.identify(me.user.userId, globalSettingsManager.getOrCreateInstallId())
             me.user
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
