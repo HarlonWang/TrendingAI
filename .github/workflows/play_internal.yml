@@ -7,6 +7,9 @@
 # 用过的号正式发版就不能再用，所以取「下一个正式版之前」的补丁号，例如线上 1.11.0、下个正式版 1.12.0 时用 1.11.1-play.1，
 # 再传一次用 1.11.2-play.1。
 #
+# 正式轨道有版本在审核时不要跑：Play 的一次提交默认会撤回审核中的变更再重新送审（fastlane supply 没有
+# 暴露 changesInReviewBehavior），内部轨道的上传也可能把正在审的正式版打回重排。先在 Play Console「发布概览」确认没有审核中的内容。
+#
 # 页面包默认取 staging：内部测试不该被「production 还没晋级」卡住；验晋级后的包时传 production。
 name: Play Internal Track
 

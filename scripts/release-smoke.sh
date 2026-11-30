@@ -86,7 +86,11 @@ if echo "$badging" | grep -q "com.android.vending.BILLING"; then
   echo "FAIL: A8 r2 包带了 com.android.vending.BILLING 权限：Play 结算库漏进了非 play 渠道，查 androidApp/build.gradle.kts 的依赖声明"; exit 1
 fi
 # 依赖的 class 会被合进 classes*.dex 并混淆，包里搜不到文件名；直接查这个渠道的运行时依赖图
-if ./gradlew -q :androidApp:dependencies --configuration r2ReleaseRuntimeClasspath | grep -qiE "billingclient|revenuecat"; then
+# 先单独取输出：放在管道里的话 gradlew 自己失败会被当成「没搜到」而放行
+if ! r2_deps=$(./gradlew -q :androidApp:dependencies --configuration r2ReleaseRuntimeClasspath); then
+  echo "FAIL: A8 取不到 r2 渠道的运行时依赖图"; exit 1
+fi
+if echo "$r2_deps" | grep -qiE "billingclient|revenuecat"; then
   echo "FAIL: A8 r2 渠道的运行时依赖里有 Play 结算库（billingclient / revenuecat）：只能经 playImplementation 带入"; exit 1
 fi
 if ! echo "$badging" | grep "^native-code" | grep -q "arm64-v8a"; then
