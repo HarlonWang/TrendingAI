@@ -26,7 +26,7 @@ import whl.trending.ai.core.billing.StorePurchaseResult
  * RevenueCat 的 Google Play 公开 SDK key（`goog_` 开头，本就随 APK 分发，不是机密）。
  * 空串表示 RevenueCat 还没配 Play App：此时不注入，Play 渠道与其他渠道一样外跳 Paddle。
  */
-private const val PLAY_API_KEY = ""
+private const val PLAY_API_KEY = "goog_ZtJkYBAtpxiJGjSzMeDSZSuzvhP"
 
 /** RevenueCat 后台的 entitlement 标识；只用于恢复购买的本地判断，权益真相仍在服务端。 */
 private const val ENTITLEMENT = "pro"
