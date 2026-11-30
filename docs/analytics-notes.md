@@ -507,6 +507,23 @@ TinyUI 的全局属性 `tinyui_version` 最容易撞上：1.9.2 / 1.9.3（宿主
 0.5.0 起库在入队时定格 `app_version` 并按版本分批（与 `session` / `user` 同一原则），修复后的版本不再有这种行。库升级那次启动会丢掉升级前落盘未发出的事件（有界：≤500 条、7 天自清），升级当天的事件量会有一次性小幅缺口。
 
 
+## ⚠️ fdroid 渠道的 `tinyui_update_checked` 以 skipped 为主，`tinyui_version` 自成一套（2026-11-29，1.11.0 起）
+
+1.11.0 起 TinyUI 内置包由构建解析：GitHub / R2 / Play 的包自带线上那一版，F-Droid 的包由 F-Droid 构建机从源码快照现编。现编的包生成时间是 F-Droid 构建的那一刻，晚于线上版本，于是在看板上有两处与其他渠道不同。原理与时间线见 `docs/fdroid-tinyui-build.md` §10.5，这里只写读法。
+
+**`tinyui_update_checked`**
+
+- fdroid 渠道：每次冷启动一条 `outcome=SKIPPED`、`reason=OLDER_THAN_EMBEDDED`，直到我们下一次发布页面。**不是异常**，页面内容与线上相同，只是时间戳更晚。
+- 其他渠道：稳定状态下没有这个事件——「已是最新」不上报（`TinyUIUpdates.report` 里 `UpToDate` 不产生事件）。所以 TinyUI 专题里 fdroid 的事件量会显著高于它的设备占比。
+- 读法：这个专题一律**按渠道分开看**。`reason=OLDER_THAN_EMBEDDED` 出现在 fdroid 上忽略；出现在其他渠道才是信号，说明线上指针指向了比安装包还旧的版本（发版顺序或晋级出了问题）。统计「更新检查失败率」「跳过率」时先剔掉 fdroid 的这一类，否则分母被它撑大。
+
+**`tinyui_version`**
+
+- 其他渠道是线上的版本号，形如 `20261129T124701Z-4e745673105f`，后缀是页面仓的 commit。
+- fdroid 渠道是 `<F-Droid 构建时刻>-<本仓 commit 短 sha>`，后缀是 TrendingAI 的 commit，每个 App 版本一个值，与线上版本号对不上。
+- 读法：不能跨渠道按 `tinyui_version` 对齐或算采用率。fdroid 装上热下发的新版本之后，它的 `tinyui_version` 才会变成线上的版本号、与其他渠道一致。
+
+
 ## 订阅页向未登录用户开放：付费漏斗分母变大（2026-10-20 实现，随 1.9.3 的下个版本发出）
 
 「我」页套餐卡底部的「升级到 Pro」行从「已登录且非 Pro」放宽到「非 Pro」，未登录用户第一次能进订阅页；页面侧早已支持（价格与文案接口公开，CTA 变「登录后订阅」，点击拉起登录浮层，登录后原地切回「订阅」）。口径变化：

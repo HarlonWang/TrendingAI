@@ -188,7 +188,7 @@ tinyui 0.14 起内置包是宿主构建的一个输入：插件 `app.tinyui` 在
 
 §3 的「manifest 用线上原件、只重编 `.jsb`、逐页对哈希」是在旧机制（内置包是入库的线上字节）下才有意义的要求。继续维持它，就要在插件之外保留一套只有 F-Droid 用的比对脚本，或者让框架为 F-Droid 加一种模式——两者都试着设计过，都是分叉，放弃。
 
-随之接受的差别（都是源码构建的正常性质）：`version` 形如 `<构建时刻>-<本仓 commit 短 sha>`（快照在本仓的 git 树里，后缀是宿主仓的 commit，不是页面仓的），埋点的 `tinyui_version` 在 fdroid 渠道是这个形态；从打 tag 到 F-Droid 构建之间发布的页面版本会被判为「不比内置新」而跳过，等再下一个版本才装；带 source map。将来若觉得源码构建的包该有别的身份，那是框架层面的问题，在 tinyui 里按它自己的道理讨论。
+随之接受的差别（都是源码构建的正常性质）：`version` 形如 `<构建时刻>-<本仓 commit 短 sha>`（快照在本仓的 git 树里，后缀是宿主仓的 commit，不是页面仓的），埋点的 `tinyui_version` 在 fdroid 渠道是这个形态；F-Droid 版检查页面更新的结果常是「跳过」而不是「已是最新」（原因与读法见 §10.5）；带 source map。将来若觉得源码构建的包该有别的身份，那是框架层面的问题，在 tinyui 里按它自己的道理讨论。
 
 ### 10.3 切换
 
@@ -205,7 +205,7 @@ bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本�
 
 实测之后从 `settings.gradle.kts` 删掉了 foojay toolchain resolver 插件：它是 2026-09-01 升 AGP 9.3.2 时带进来的，本仓没有任何模块声明 JDK toolchain，也没有 daemon JVM 配置，从未生效；F-Droid 不允许构建时自动下载 JDK，所以 1.6.0 起每条配方都用 `prebuild` 的 `sed` 把它删掉。仓库里删了之后配方不再需要 `prebuild`，效果与 `sed` 相同，没有为此重跑 fork。
 
-正式的 MR：1.11.0 发版后先把 fork 的 master 同步到上游，用真实 tag 与不带 `prebuild` 的配方在 fork 上再跑一遍（12 个 job 全过，https://gitlab.com/HarlonWang/fdroiddata/-/pipelines/3128917251 ），然后提了 fdroiddata !59734（2026-11-29），同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。合入之前 F-Droid 上停在 1.10.0。
+正式的 MR：1.11.0 发版后先把 fork 的 master 同步到上游，用真实 tag 与不带 `prebuild` 的配方在 fork 上再跑一遍（12 个 job 全过，https://gitlab.com/HarlonWang/fdroiddata/-/pipelines/3128917251 ），然后提了 fdroiddata !59734（2026-11-29），同时把 `CurrentVersion` / `CurrentVersionCode` 改到本版。该 MR 当天 19:08 UTC 由维护者合入，没有修改意见；之后的版本由 bot 照抄这条配方自动生成条目。合入只是配方进了 fdroiddata，F-Droid 的构建与上架在其后异步进行。
 
 ### 10.4 迭代场景（取代 §6）
 
@@ -219,6 +219,30 @@ bot 生成新版本条目时照抄上一条配方。迁移后的第一个版本�
 | 新增一个 TinyUI 包 | `tinyui { packages }` 加一项，手写 `SOURCE` | **加**一行 `gradleprops` 与一段装依赖 |
 
 §7 的预案 A（qjsc-kmp 从源码构建）仍可用：`tinyui-cli` 找编译器的顺序没变，配方里设 `TINYUI_QJSC` 即可。
+
+### 10.5 F-Droid 版的更新检查为什么是 skipped
+
+现象：F-Droid 版每次冷启动检查页面更新，结果是 `Skipped`、原因 `OLDER_THAN_EMBEDDED`；其他渠道同一时刻是 `UpToDate`。这不是错误。
+
+**skipped 的含义**：线上的页面版本比安装包里自带的还旧，就跳过不装。这是防降级的保护——自带的已经更新了，没理由换成旧的。
+
+**新旧怎么比**：每个页面包记着一个生成时间（manifest 的 `createdAt`），App 只比这个时间，不看内容。
+
+**以 1.11.0 为例**（北京时间）：
+
+| 时间 | 发生了什么 | 自带页面包的生成时间 |
+|---|---|---|
+| 11-29 20:47 | 页面发布到线上 | 20:47 |
+| 11-29 21:41 起 | GitHub CI 出 1.11.0 的包，自带的页面直接取线上那一份 | 20:47（同一份） |
+| 若干天后 | F-Droid 构建 1.11.0，自带的页面由它当场从源码快照重新编 | F-Droid 编的那一刻 |
+
+装上后检查更新：GitHub / R2 / Play 版拿线上的 20:47 比自带的 20:47，一样新，结论「已是最新」；F-Droid 版拿线上的 20:47 比自带的「若干天后」，线上更旧，结论「跳过」。
+
+**两边的页面内容是一样的**，都出自同一个页面 commit（fork 实测过字节相同，§10.3）。差别只在时间：F-Droid 是自己现编的，生成时间是它编的那一刻，必然晚于我们打 tag 前发布的线上版本。
+
+**什么时候不再 skipped**：我们下一次发布页面之后。那一版的生成时间晚于 F-Droid 的构建时刻，F-Droid 版会照常下载安装，此后的检查变回「已是最新」。下一个 App 版本被 F-Droid 重新构建后，这个过程再来一遍。反过来，从打 tag 到 F-Droid 构建之间发布的页面版本，在 F-Droid 版上同样被跳过，要等再下一版。
+
+它在看板上的样子与读法见 `docs/analytics-notes.md` 的「fdroid 渠道的 `tinyui_update_checked` 以 skipped 为主」一节。
 
 ## 参考
 
