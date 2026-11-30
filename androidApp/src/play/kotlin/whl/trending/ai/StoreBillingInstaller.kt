@@ -3,18 +3,25 @@ package whl.trending.ai
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.util.Log
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PurchaseParams
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
 import com.revenuecat.purchases.PurchasesTransactionException
 import com.revenuecat.purchases.awaitLogIn
+import com.revenuecat.purchases.awaitLogOut
 import com.revenuecat.purchases.awaitOfferings
 import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import whl.trending.ai.core.billing.PLAY_STORE_MANAGE_URL
 import whl.trending.ai.core.billing.StoreBilling
@@ -31,6 +38,8 @@ private const val PLAY_API_KEY = "goog_ZtJkYBAtpxiJGjSzMeDSZSuzvhP"
 /** RevenueCat 后台的 entitlement 标识；只用于恢复购买的本地判断，权益真相仍在服务端。 */
 private const val ENTITLEMENT = "pro"
 
+private const val TAG = "StoreBilling"
+
 /** Play 渠道：订阅走 Google Play 结算（经 RevenueCat）。debug 包的 applicationId 带 `.debug` 后缀，Play 不认，买不了属正常。 */
 fun installStoreBilling(app: Application) {
     if (PLAY_API_KEY.isEmpty()) return
@@ -43,30 +52,58 @@ private class PlayStoreBilling(private val app: Application) : StoreBilling, App
     override val store = "play_store"
     override val manageUrl = PLAY_STORE_MANAGE_URL
 
-    private var userId: String? = null
+    /** 应当对齐到的购买身份（userId 与 installId）；null 表示未登录，回到匿名。 */
+    @Volatile
+    private var target: Pair<String, String>? = null
     private var packages: Map<String, Package> = emptyMap()
 
     /** 下单要拿 Activity 起 Play 的购买弹层；只留弱引用，跟着前台 Activity 走。 */
     private var activity = WeakReference<Activity>(null)
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** RevenueCat 的 logIn / logOut 是异步的：全部经 [align] 串行，后发起的不会被先发起的盖掉。 */
+    private val identity = Mutex()
+
     /** 首次用到才 configure：不订阅的用户启动时不付这份初始化成本。 */
+    @Synchronized
     private fun purchases(): Purchases {
         if (!Purchases.isConfigured) Purchases.configure(PurchasesConfiguration.Builder(app, PLAY_API_KEY).build())
         return Purchases.sharedInstance
     }
 
     override fun identify(userId: String, installId: String) {
-        this.userId = userId
-        val p = purchases()
-        if (p.appUserID != userId) p.logIn(userId)
-        // 随 webhook 的 subscriber_attributes 带到服务端，成单事件靠它归属设备
-        p.setAttributes(mapOf("install_id" to installId))
+        target = userId to installId
+        alignLater()
     }
 
     override fun reset() {
-        userId = null
+        target = null
         packages = emptyMap()
-        if (Purchases.isConfigured && !Purchases.sharedInstance.isAnonymous) Purchases.sharedInstance.logOut()
+        alignLater()
+    }
+
+    private fun alignLater() {
+        scope.launch {
+            try { align() } catch (e: Exception) { Log.w(TAG, "align identity failed", e) }
+        }
+    }
+
+    /**
+     * 把 RevenueCat 的身份对齐到 [target]，返回对齐后的 userId（未登录为 null）。下单与恢复前都先等它：
+     * 身份没切过去就买，购买会归到匿名 ID 或上一个账号，webhook 找不到人。
+     * install_id 在登录完成之后才写：随 webhook 的 subscriber_attributes 带到服务端，成单事件靠它归属设备。
+     */
+    private suspend fun align(): String? = identity.withLock {
+        val want = target
+        if (want == null) {
+            if (Purchases.isConfigured && !Purchases.sharedInstance.isAnonymous) Purchases.sharedInstance.awaitLogOut()
+            return@withLock null
+        }
+        val p = purchases()
+        if (p.appUserID != want.first) p.awaitLogIn(want.first)
+        p.setAttributes(mapOf("install_id" to want.second))
+        want.first
     }
 
     override suspend fun loadPlans(): List<StorePlan>? = try {
@@ -79,33 +116,39 @@ private class PlayStoreBilling(private val app: Application) : StoreBilling, App
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        Log.w(TAG, "load offerings failed", e)
         null
     }
 
     override suspend fun purchase(plan: String): StorePurchaseResult {
-        val uid = userId ?: return StorePurchaseResult.FAILED
         val pkg = packages[plan] ?: return StorePurchaseResult.FAILED
         val host = activity.get() ?: return StorePurchaseResult.FAILED
         return try {
-            // identify 的 logIn 是异步的：下单前确保身份已切到当前用户，否则购买归到匿名 ID、webhook 找不到人
-            val p = purchases()
-            if (p.appUserID != uid) p.awaitLogIn(uid)
-            withContext(Dispatchers.Main) { p.awaitPurchase(PurchaseParams.Builder(host, pkg).build()) }
+            align() ?: return StorePurchaseResult.FAILED
+            withContext(Dispatchers.Main) { purchases().awaitPurchase(PurchaseParams.Builder(host, pkg).build()) }
             StorePurchaseResult.SUCCESS
         } catch (e: PurchasesTransactionException) {
-            if (e.userCancelled) StorePurchaseResult.CANCELLED else StorePurchaseResult.FAILED
+            if (e.userCancelled) {
+                StorePurchaseResult.CANCELLED
+            } else {
+                Log.w(TAG, "purchase failed", e)
+                StorePurchaseResult.FAILED
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.w(TAG, "purchase failed", e)
             StorePurchaseResult.FAILED
         }
     }
 
     override suspend fun restore(): Boolean? = try {
-        purchases().awaitRestore().entitlements.active.containsKey(ENTITLEMENT)
+        // 恢复到的订阅归当前登录的人：同样先对齐身份，未登录不恢复
+        if (align() == null) null else purchases().awaitRestore().entitlements.active.containsKey(ENTITLEMENT)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        Log.w(TAG, "restore failed", e)
         null
     }
 

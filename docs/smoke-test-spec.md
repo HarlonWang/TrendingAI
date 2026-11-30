@@ -39,7 +39,7 @@
 | A5 | 包内所有 `.so` 的 ELF LOAD 段对齐 ≥ 16 KB | Play 自 2025-11 起拒绝不支持 16 KB 页面的更新。1.9.3 因 quickjs-kmp 0.1.2 的 4 KB 对齐被拒 |
 | A6 | `native-code` 含 `arm64-v8a` | 唯一的第三方原生库 `libquickjs_kmp.so` 漏打 ABI 时订阅页会崩 |
 | A7 | `local.properties` 没有库的 `<库>.dir` 覆盖（`sdk` / `ndk` / `cmake` 除外） | 有覆盖时本机走 composite build 编本地源码，CI 走 Maven 坐标，冒烟测的不是要发出去的字节，分岔不报错。1.10.0 冒烟时 `appsettings-kmp.dir` 还在，靠事后核对本地仓与 0.2.1 无源码差异才放行 |
-| A8 | r2 包没有 `com.android.vending.BILLING` 权限，包内没有 `billingclient` 的文件 | Play 结算库（经 RevenueCat）是非自由依赖，只由 `playImplementation` 带入；漏进别的渠道 F-Droid 会拒收。fdroid / github 与 r2 共用同一套依赖声明，验一个即可 |
+| A8 | r2 包没有 `com.android.vending.BILLING` 权限，r2 渠道的运行时依赖图里没有 `billingclient` / `revenuecat` | Play 结算库（经 RevenueCat）是非自由依赖，只由 `playImplementation` 带入；漏进别的渠道 F-Droid 会拒收。fdroid / github 与 r2 共用同一套依赖声明，验一个即可 |
 
 ## 第二层：设备冒烟
 

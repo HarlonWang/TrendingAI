@@ -54,7 +54,7 @@ class LoginbaseAuthManager(
                 if (state is LoginbaseState.SignedOut) {
                     setAnalyticsUser(null)
                     // 主动登出与被动失效都经过这里：商店侧回到匿名身份
-                    StoreBillingHolder.instance?.reset()
+                    StoreBillingHolder.signedOut()
                     clearAuthTokenCache()
                     // 会话被服务端终结（refresh 撞 invalid_refresh_token）：本地会话已清，
                     // 不提示的话用户只会发现自己莫名未登录。主动登出与「压根没会话」不提示

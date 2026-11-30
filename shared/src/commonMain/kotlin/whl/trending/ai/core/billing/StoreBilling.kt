@@ -50,6 +50,17 @@ interface StoreBilling {
 object StoreBillingHolder {
     @Volatile
     var instance: StoreBilling? = null
+
+    /** 每次退出登录加 1：跨过它的 `/api/me` 响应属于上一个会话，不得再拿去对齐购买身份。 */
+    @Volatile
+    var sessionEpoch: Int = 0
+        private set
+
+    /** 退出登录 / 会话失效（非商店构建只推进 [sessionEpoch]）。 */
+    fun signedOut() {
+        sessionEpoch++
+        instance?.reset()
+    }
 }
 
 /**

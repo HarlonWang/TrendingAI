@@ -30,6 +30,7 @@ open class UserRepository(private val api: TrendingApi = TrendingApi()) {
      */
     suspend fun syncMe(fresh: Boolean = false): MeUser? =
         try {
+            val billingEpoch = StoreBillingHolder.sessionEpoch
             val me = fetchMeResponse(fresh)
             globalSettingsManager.setUserAvatarUrl(me.user.avatarUrl)
             globalSettingsManager.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
@@ -37,8 +38,11 @@ open class UserRepository(private val api: TrendingApi = TrendingApi()) {
             globalSettingsManager.setIsPro(me.pro)
             // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
             setAnalyticsUser(me.user.userId)
-            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）
-            StoreBillingHolder.instance?.identify(me.user.userId, globalSettingsManager.getOrCreateInstallId())
+            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）。两条防线：请求期间退出过登录的
+            // 响应属于上一个会话，不拿去对齐（否则下一个人的购买会记到上一个人名下）；对齐失败不影响本次同步的结果
+            if (StoreBillingHolder.sessionEpoch == billingEpoch) {
+                runCatching { StoreBillingHolder.instance?.identify(me.user.userId, globalSettingsManager.getOrCreateInstallId()) }
+            }
             me.user
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

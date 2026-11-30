@@ -171,6 +171,8 @@ private fun supportingTextOf(sub: PaddleSubscription): String = when {
 @Composable
 private fun supportingTextOf(sub: StoreSubscription): String = when {
     sub.status == "cancelled" -> stringResource(Res.string.subscription_cancel_scheduled)
+    // 扣款失败的宽限期：到期日不是「下次续费」，不报日期，引导去商店的订阅页处理
+    sub.status == "billing_issue" -> stringResource(Res.string.account_manage_subscription_hint)
     sub.expiresAt != null ->
         stringResource(Res.string.subscription_period_end, DateTimeUtils.formatToLocalTime(sub.expiresAt).take(10))
     else -> stringResource(Res.string.account_manage_subscription_hint)
