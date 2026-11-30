@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 发版冒烟的脚本部分。规格、用例表与执行记录在 docs/smoke-test-spec.md，本脚本只负责其中能确定性判定的条目：
-#   第一层产物断言 A1–A7（TinyUI 内置包取自 production 且 F-Droid 快照编得出能用的内置包、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖）
+#   第一层产物断言 A1–A8（TinyUI 内置包取自 production 且 F-Droid 快照编得出能用的内置包、发版单测、非 debuggable、targetSdk、.so 16 KB 对齐、arm64 ABI、无本地源码覆盖、非 play 渠道不带 Play 结算库）
 #   第二层 S01（启动不崩、无兼容弹窗、无 R8 特征异常）与 S08 的兜底（聊天页输入框渲染）
 # 脚本 PASS 之后还要按规格文档走 S02–S10，全过才打 tag。用法：scripts/release-smoke.sh
 # 设备：ANDROID_SERIAL 指定的那台；否则唯一在线的设备（模拟器、真机均可）；都没有时启动 SMOKE_AVD，
@@ -69,7 +69,7 @@ echo "==> 构建 r2 release"
 ./gradlew :androidApp:assembleR2Release -q
 [ -f "$APK" ] || { echo "FAIL: 未找到产物 $APK"; exit 1; }
 
-echo "==> 产物断言（A3 非 debuggable、A4 targetSdk、A5 .so 16 KB 对齐、A6 arm64）"
+echo "==> 产物断言（A3 非 debuggable、A4 targetSdk、A5 .so 16 KB 对齐、A6 arm64、A8 不带 Play 结算库）"
 build_tools="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 badging=$("$build_tools/aapt" dump badging "$APK")
 if echo "$badging" | grep -q "^application-debuggable"; then
@@ -79,6 +79,19 @@ expected_target=$(sed -n 's/^android-targetSdk = "\([0-9]*\)"$/\1/p' gradle/libs
 actual_target=$(echo "$badging" | sed -n "s/^targetSdkVersion:'\([0-9]*\)'$/\1/p")
 if [ "$actual_target" != "$expected_target" ]; then
   echo "FAIL: A4 targetSdkVersion=${actual_target}，libs.versions.toml 要求 ${expected_target}"; exit 1
+fi
+# A8：Play 结算库（经 RevenueCat 带入）是非自由依赖，只能进 play flavor；进了官网 / F-Droid 包，F-Droid 会拒收。
+# 这里验的是 r2 包；fdroid / github 与它共用同一套依赖声明（只有 playImplementation 一处分叉）。
+if echo "$badging" | grep -q "com.android.vending.BILLING"; then
+  echo "FAIL: A8 r2 包带了 com.android.vending.BILLING 权限：Play 结算库漏进了非 play 渠道，查 androidApp/build.gradle.kts 的依赖声明"; exit 1
+fi
+# 依赖的 class 会被合进 classes*.dex 并混淆，包里搜不到文件名；直接查这个渠道的运行时依赖图
+# 先单独取输出：放在管道里的话 gradlew 自己失败会被当成「没搜到」而放行
+if ! r2_deps=$(./gradlew -q :androidApp:dependencies --configuration r2ReleaseRuntimeClasspath); then
+  echo "FAIL: A8 取不到 r2 渠道的运行时依赖图"; exit 1
+fi
+if echo "$r2_deps" | grep -qiE "billingclient|revenuecat"; then
+  echo "FAIL: A8 r2 渠道的运行时依赖里有 Play 结算库（billingclient / revenuecat）：只能经 playImplementation 带入"; exit 1
 fi
 if ! echo "$badging" | grep "^native-code" | grep -q "arm64-v8a"; then
   echo "FAIL: A6 包内没有 arm64-v8a 原生库：$(echo "$badging" | grep '^native-code')"; exit 1

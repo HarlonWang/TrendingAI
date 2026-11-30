@@ -41,6 +41,8 @@ chatbase-kmp = "0.1.6"
 appsettings-kmp = "0.2.1"
 # 库与 Gradle 插件 app.tinyui 同号；本地联调走 local.properties 的 tinyui.dir（composite build），CI 与发版解析这里的 Maven 版本
 tinyui = "0.14.1-alpha04"
+# Google Play 结算经 RevenueCat，只由 androidApp 的 play flavor 依赖（不进 shared，见 core/billing/StoreBilling.kt）
+revenuecat = "10.28.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -90,6 +92,7 @@ eventbase-kmp = { module = "wang.harlon:eventbase-kmp", version.ref = "eventbase
 chatbase-kmp = { module = "wang.harlon:chatbase-kmp", version.ref = "chatbase-kmp" }
 appsettings-kmp = { module = "wang.harlon:appsettings-kmp", version.ref = "appsettings-kmp" }
 tinyui = { module = "app.tinyui:tinyui", version.ref = "tinyui" }
+revenuecat-purchases = { module = "com.revenuecat.purchases:purchases", version.ref = "revenuecat" }
 tinyui-updates = { module = "app.tinyui:tinyui-updates", version.ref = "tinyui" }
 
 [plugins]

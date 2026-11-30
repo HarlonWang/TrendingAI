@@ -26,5 +26,7 @@ class TrendingApplication : Application() {
         Eventbase.init(context = this, config = analyticsConfig(isDebug = BuildConfig.DEBUG))
         // chat SDK 要求在任何 UI/引擎被触达之前装好宿主契约
         installTrendingChatHost()
+        // 商店结算只有 play flavor 有实现，其余渠道是空桩（各 flavor 的 StoreBillingInstaller.kt）
+        installStoreBilling(this)
     }
 }

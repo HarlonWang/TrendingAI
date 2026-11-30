@@ -142,9 +142,11 @@ sealed class AppEvent(
         val plan: String? = null,
         val source: String? = null,
         val attempt: Int? = null,
+        /** 商店结算那条路才带（`play_store` / `app_store`），Paddle 路为 null；目前只由订阅页（TinyUI）与服务端发出。 */
+        val store: String? = null,
     ) : AppEvent(
         "checkout_step",
-        mapOf("step" to step, "plan" to plan, "source" to source, "attempt" to attempt),
+        mapOf("step" to step, "plan" to plan, "source" to source, "attempt" to attempt, "store" to store),
     )
 
     data class SubscriptionAction(val action: SubscriptionActionKind, val outcome: ActionOutcome) :

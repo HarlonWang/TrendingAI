@@ -1,6 +1,7 @@
 package whl.trending.ai.tinyui
 
 import app.tinyui.AnalyticsSink
+import app.tinyui.CapabilityRegistry
 import app.tinyui.HttpChannel
 import app.tinyui.HttpRequest
 import app.tinyui.KtorChannel
@@ -22,6 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okio.Path
 import whl.trending.ai.auth.AuthState
 import whl.trending.ai.auth.globalAuthManager
@@ -29,12 +38,22 @@ import whl.trending.ai.core.ProCheckout
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.track
 import whl.trending.ai.core.analytics.trackPageEvent
+import whl.trending.ai.core.billing.StoreBilling
+import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.core.platform.openUrl
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.TrendingApi
 
 /** 订阅页打开收银台后发来，宿主据此开始对账（ProCheckout.reconcile） */
 private const val CHECKOUT_OPENED = "trendingai.checkout.opened"
+
+/**
+ * 商店结算的三个能力（Google Play；iOS 上架后是 App Store）。**所有渠道都注册**，宿主契约不随渠道分叉：
+ * 不走商店结算的构建里 `plans` 答 `store: null`，页面据此回落 Paddle，另两个不会被调到。
+ */
+private const val STORE_PLANS = "trendingai.store.plans"
+private const val STORE_PURCHASE = "trendingai.store.purchase"
+private const val STORE_RESTORE = "trendingai.store.restore"
 
 /** 进埋点的页面错误分类（词汇表 `tinyui_page_error`）：E5 是 schema 软降级不算错误 */
 private val REPORTED_ERROR_KINDS = setOf("E1", "E2", "E6", "E7")
@@ -65,6 +84,7 @@ object TrendingTinyUI {
     /** 宿主契约（快照）只看组件、能力名、通道名与有没有会话；HostSnapshotTest 以假的状态源调它，不碰 App 单例 */
     internal fun build(locale: StateFlow<String>, session: StateFlow<Session>, dataDir: Path?) = TinyUIHost(
         components = ComponentRegistry().registerBuiltins(),
+        capabilities = storeCapabilities { StoreBillingHolder.instance },
         sink = object : PageSink {
             // 各页的 Runtime 在 Default 线程上独立回调；写时复制的不可变集合，并发时最坏多报一条，不会炸
             @Volatile
@@ -88,6 +108,37 @@ object TrendingTinyUI {
         links = LinkOpener { url, _ -> openUrl(url) },
         dataDir = dataDir,
     )
+
+    /**
+     * [billing] 每次调用现取：注入发生在 Application.onCreate，早于任何页面，但契约快照测试里它恒为 null。
+     * 价格只透传商店给的本地化字符串；年付省多少按两档的微单位金额算，与服务端 `/api/billing/prices` 同一口径。
+     */
+    private fun storeCapabilities(billing: () -> StoreBilling?) = CapabilityRegistry().apply {
+        register(STORE_PLANS) { _, _ ->
+            val store = billing()
+            val plans = store?.loadPlans()?.associateBy { it.plan }
+            val annual = plans?.get("annual")
+            val monthly = plans?.get("monthly")
+            buildJsonObject {
+                put("store", store?.store)
+                if (annual != null && monthly != null) {
+                    putJsonObject("annual") { put("formatted", annual.price) }
+                    putJsonObject("monthly") { put("formatted", monthly.price) }
+                    val yearOfMonthly = monthly.amountMicros * 12
+                    val percent = if (yearOfMonthly > 0) ((yearOfMonthly - annual.amountMicros) * 100.0 / yearOfMonthly).toInt() else 0
+                    put("annual_savings_percent", if (percent > 0) JsonPrimitive(percent) else JsonNull)
+                }
+            }.toString()
+        }
+        register(STORE_PURCHASE) { argsJson, _ ->
+            val plan = Json.parseToJsonElement(argsJson).jsonObject["plan"]?.jsonPrimitive?.content
+            val result = billing()?.takeIf { plan == "annual" || plan == "monthly" }?.purchase(plan!!)
+            buildJsonObject { put("result", (result ?: whl.trending.ai.core.billing.StorePurchaseResult.FAILED).wire) }.toString()
+        }
+        register(STORE_RESTORE) { _, _ ->
+            buildJsonObject { put("restored", billing()?.restore()) }.toString()
+        }
+    }
 
     /** 与原生请求同一个 client（登录态、刷新、UA），另加安装标识：服务端按它记匿名额度与成单归因 */
     private fun appChannel(): HttpChannel {

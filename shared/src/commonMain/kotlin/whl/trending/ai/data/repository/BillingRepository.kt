@@ -5,7 +5,7 @@ import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.track
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.CheckoutResponse
-import whl.trending.ai.data.model.PaddleSubscription
+import whl.trending.ai.data.model.SubscriptionResponse
 import whl.trending.ai.data.model.PortalResponse
 import whl.trending.ai.data.model.PricesResponse
 import whl.trending.ai.data.remote.ApiException
@@ -41,9 +41,9 @@ open class BillingRepository(
         null
     }
 
-    /** 当前订阅快照；无订阅时后端回 `{subscription: null}`，与请求失败（null）不同形。 */
-    open suspend fun fetchSubscription(): PaddleSubscription? = try {
-        api.fetchSubscription().subscription
+    /** 当前订阅快照（Paddle 与商店各一份，外加生效来源）；无订阅时各字段为 null，与请求失败（null）不同形。 */
+    open suspend fun fetchSubscription(): SubscriptionResponse? = try {
+        api.fetchSubscription()
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         track(AppEvent.ApiFailed("billing/subscription", statusOf(e)))
