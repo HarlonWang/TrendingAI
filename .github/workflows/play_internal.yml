@@ -1,0 +1,77 @@
+# 手动把 play 渠道的 release 签名包传到 Google Play 内部测试轨道：不送审、不写发版说明、不建 GitHub Release。
+# 用途：
+#   - Play 要求先有带新权限的版本才放开对应功能（建订阅商品前须有带 BILLING 权限的包）
+#   - 商店结算只能用 release 签名包验（debug 包的 applicationId 带 .debug，Play 不认）
+#
+# versionCode 由 version_name 推导（MAJOR*10000 + MINOR*100 + PATCH，后缀不参与），Play 上不可重复：
+# 用过的号正式发版就不能再用，所以取「下一个正式版之前」的补丁号，例如线上 1.11.0、下个正式版 1.12.0 时用 1.11.1-play.1，
+# 再传一次用 1.11.2-play.1。
+#
+# 页面包默认取 staging：内部测试不该被「production 还没晋级」卡住；验晋级后的包时传 production。
+name: Play Internal Track
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "版本名（MAJOR.MINOR.PATCH-后缀），决定 versionCode，Play 上不可重复"
+        required: true
+      tinyui_channel:
+        description: "内置页面包取哪个通道"
+        type: choice
+        options: [staging, production]
+        default: staging
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      # 系统 Ruby 装 gem 需 sudo，用工具链 Ruby
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+
+      - name: Decode Keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > release.jks
+          echo "ANDROID_KEYSTORE_PATH=$(pwd)/release.jks" >> $GITHUB_ENV
+
+      - name: Build Play AAB
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          TINYUI_CHANNEL: ${{ inputs.tinyui_channel }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :androidApp:bundlePlayRelease "-Ptinyui.channel=$TINYUI_CHANNEL"
+
+      - name: Upload to internal track
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          AAB_PATH=$(find androidApp/build/outputs/bundle/playRelease -name "*.aab" | head -n 1)
+          if [ -z "$AAB_PATH" ]; then
+            echo "❌ 未找到 play 渠道 AAB"
+            exit 1
+          fi
+          gem install fastlane --no-document
+          fastlane supply --package_name whl.trending.ai \
+            --aab "$AAB_PATH" \
+            --track internal \
+            --skip_upload_apk true \
+            --skip_upload_metadata true \
+            --skip_upload_changelogs true \
+            --skip_upload_images true \
+            --skip_upload_screenshots true
