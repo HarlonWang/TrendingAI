@@ -21,7 +21,7 @@
 |---|---|
 | commit | 就是要打 tag 的那个。TinyUI 页面包已在当前宿主版本下晋级 production 并放量到 100（内置包不入库，构建时从 production 取，取不到即构建失败）；F-Droid 页面源码快照跟着它走（脚本同步，有变化会自动 commit） |
 | 包 | 脚本产出的 r2 渠道 release 包（R8 开启，与线上同配置），本地用 debug 签名。四个渠道只差 `UpdateWrapper` 一个文件，验 r2 即可 |
-| 设备 | 模拟器 `Pixel_10`（Android 17，arm64，**16 KB 页面**）。16 KB 页面设备是硬要求：原生库对齐问题只在这类设备上显形。手动启动时带上 `-http-proxy "$http_proxy"`，否则检查更新直连 GitHub API 不通（脚本自己启动 AVD 时会带） |
+| 设备 | 模拟器 `Pixel_10`（Android 17，arm64，**16 KB 页面**）。16 KB 页面设备是硬要求：原生库对齐问题只在这类设备上显形 |
 | 装前 | **先卸旧包**。残留的登录态与本地数据会让首启类用例失真 |
 | 账号 | 商店审核演示账号，见 `TrendingProjects/auth-regression-checklist.md` §1.3（私有仓，本文不写账号）。要点：固定验证码、不发信，但**同邮箱 10 分钟内最多 3 次发送的限流照样算**（第 4 次提示「10 分钟后再试」），一轮冒烟加发后核对的登录次数要省着用，撞上就等 10 分钟；**已手工挂 Pro**；**没绑 GitHub**，所以 Star 与 GitHub 个人页走不通；「管理订阅」行会出现、点开报「打开失败」是预期 |
 | 看板 | <https://dashboard.trendingai.cn>（Cloudflare Access），TinyUI 专题，按 `app_version` 过滤 |
