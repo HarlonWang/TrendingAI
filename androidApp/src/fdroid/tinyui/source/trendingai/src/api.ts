@@ -1,5 +1,5 @@
 // TrendingAI's backend as the subscription page uses it; requests that need the user go through the host's `app` channel.
-import { http } from "tinyui-native";
+import { host, http } from "tinyui-native";
 
 export const BASE = "https://api.trendingai.cn";
 
@@ -21,6 +21,33 @@ export const available = (p: Prices | undefined) => !!p?.annual && !!p.monthly;
 
 export async function prices(): Promise<Prices> {
     return (await app.get<Prices>(`${BASE}/api/billing/prices`)).body;
+}
+
+/** The store this build bills through (TrendingAI's core/billing/StoreBilling.kt); a name from the telemetry vocabulary. */
+export type Store = "play_store" | "app_store";
+
+/**
+ * What the host's store has on sale: `store` is null in a build that does not bill through a store (it sells through
+ * Paddle), and the two prices are missing when the store could not be reached. Prices are the store's own localized strings.
+ */
+export interface StoreOffer extends Prices {
+    store: Store | null;
+    /** The host could not be asked, so it is not known whether this build bills through a store: nothing may be sold. */
+    unresolved?: boolean;
+}
+
+export async function storeOffer(): Promise<StoreOffer> {
+    return await host.call<StoreOffer>("trendingai.store.plans");
+}
+
+/** Runs the store's purchase sheet. Entitlement still comes from the server: ask `isPro` afterwards. */
+export async function storePurchase(plan: Plan): Promise<"success" | "cancelled" | "failed"> {
+    return (await host.call<{ result: "success" | "cancelled" | "failed" }>("trendingai.store.purchase", { plan })).result;
+}
+
+/** true: Pro is back; false: nothing to restore; null: the store could not be asked. */
+export async function storeRestore(): Promise<boolean | null> {
+    return (await host.call<{ restored: boolean | null }>("trendingai.store.restore")).restored;
 }
 
 /** Creates the Paddle transaction; its checkout URL. */
@@ -47,6 +74,18 @@ export interface Paywall {
     refund_note?: Localized | null;
     already_pro?: Localized | null;
     checkout_failed?: Localized | null;
+    /** Replaces and adds to the above in a build that bills through that store (the server's docs/pro-paywall.md). */
+    play_store?: StoreCopy | null;
+    app_store?: StoreCopy | null;
+}
+
+export interface StoreCopy {
+    refund_note?: Localized | null;
+    disclosure?: Localized | null;
+    restore?: Localized | null;
+    restore_none?: Localized | null;
+    restore_done?: Localized | null;
+    purchase_failed?: Localized | null;
 }
 
 /** `pro_paywall` of `/api/app-config`: the server's word on every string of the page (TrendingAI CLAUDE.md). */
