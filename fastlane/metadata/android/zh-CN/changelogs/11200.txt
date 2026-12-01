@@ -1,0 +1,3 @@
+• Google Play 版支持在应用内通过 Google Play 订阅 Pro，可随时在 Play 中管理或取消
+• 订阅页的加载与购买确认更顺畅
+• 其他稳定性优化

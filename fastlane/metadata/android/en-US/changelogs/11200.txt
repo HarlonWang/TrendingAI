@@ -1,0 +1,3 @@
+• The Google Play version now supports subscribing to Pro through Google Play, manageable or cancellable anytime in Play
+• Smoother loading and purchase confirmation on the subscription page
+• Other stability improvements

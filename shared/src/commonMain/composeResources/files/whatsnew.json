@@ -1,13 +1,13 @@
 {
-  "version": "1.11.0",
+  "version": "1.12.0",
   "zh": [
-    "AI 聊天支持显示数学公式",
-    "回复生成结束时消息不再整条刷新，阅读更稳定",
+    "Google Play 版支持在应用内通过 Google Play 订阅 Pro，可随时在 Play 中管理或取消",
+    "订阅页的加载与购买确认更顺畅",
     "其他稳定性优化"
   ],
   "en": [
-    "AI Chat now renders math formulas",
-    "Messages no longer refresh as a whole when a reply finishes, for steadier reading",
+    "The Google Play version now supports subscribing to Pro through Google Play, manageable or cancellable anytime in Play",
+    "Smoother loading and purchase confirmation on the subscription page",
     "Other stability improvements"
   ]
 }
