@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -40,9 +41,11 @@ import whl.trending.ai.core.analytics.track
 import whl.trending.ai.core.analytics.trackPageEvent
 import whl.trending.ai.core.billing.StoreBilling
 import whl.trending.ai.core.billing.StoreBillingHolder
+import whl.trending.ai.core.billing.StorePurchaseResult
 import whl.trending.ai.core.platform.openUrl
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.TrendingApi
+import whl.trending.ai.data.repository.UserRepository
 
 /** 订阅页打开收银台后发来，宿主据此开始对账（ProCheckout.reconcile） */
 private const val CHECKOUT_OPENED = "trendingai.checkout.opened"
@@ -133,10 +136,24 @@ object TrendingTinyUI {
         register(STORE_PURCHASE) { argsJson, _ ->
             val plan = Json.parseToJsonElement(argsJson).jsonObject["plan"]?.jsonPrimitive?.content
             val result = billing()?.takeIf { plan == "annual" || plan == "monthly" }?.purchase(plan!!)
-            buildJsonObject { put("result", (result ?: whl.trending.ai.core.billing.StorePurchaseResult.FAILED).wire) }.toString()
+            if (result == StorePurchaseResult.SUCCESS) syncEntitlement()
+            buildJsonObject { put("result", (result ?: StorePurchaseResult.FAILED).wire) }.toString()
         }
         register(STORE_RESTORE) { _, _ ->
-            buildJsonObject { put("restored", billing()?.restore()) }.toString()
+            val restored = billing()?.restore()
+            if (restored == true) syncEntitlement()
+            buildJsonObject { put("restored", restored) }.toString()
+        }
+    }
+
+    /**
+     * 商店购买 / 恢复成功后把权益同步到原生侧：订阅页自己查 `/api/me` 只更新页面，原生的 isPro 缓存不动的话，
+     * 返回「我的」页仍是免费版，要到下次启动才变。权益等 webhook 落库，按收银台对账的同一节奏重查；不弹提示（页面已切成 Pro）。
+     */
+    private fun syncEntitlement() {
+        scope.launch {
+            val users = UserRepository()
+            ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }
         }
     }
 
