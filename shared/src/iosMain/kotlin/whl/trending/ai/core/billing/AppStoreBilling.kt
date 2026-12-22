@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
  * RevenueCat 的 App Store 公开 SDK key（`appl_` 开头，本就随 App 分发，不是机密）。
  * 空串表示后台还没配 iOS App：订阅页拿不到价格、买不了，但**不回落 Paddle**——iOS 上任何外部购买入口都违反审核指南 3.1.1。
  */
-private const val APP_STORE_API_KEY = ""
+private const val APP_STORE_API_KEY = "appl_jyRNEuHRIgFwIvtrnVhjtCCBvWL"
 
 /** RevenueCat 后台的 entitlement 标识；只用于恢复购买的本地判断，权益真相仍在服务端。 */
 private const val ENTITLEMENT = "pro"
