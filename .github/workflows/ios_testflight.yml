@@ -1,0 +1,122 @@
+# 手动把 iOS 版签名归档并传到 App Store Connect，处理完成后出现在 TestFlight。只上传，不提审、不发布、不碰 GitHub Release。
+#
+# 前置（缺一项都会在归档或上传时失败）：
+#   - App Store Connect 里已建好 bundle id whl.trending.ai 的 App 记录
+#   - 仓库 secrets：ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8（App Store Connect API 密钥，签名证书由 Xcode 云签名现取）
+#   - 当前 tinyui.hostVersion 的页面包已发到所选通道
+#
+# 同一个版本号可以反复传：构建号带 run_number，不会重复。
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "版本号（MAJOR.MINOR.PATCH）"
+        required: true
+      tinyui_channel:
+        description: "内置页面包取哪个通道；提审的包用 production"
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    # 2027 年 4 月起上传必须用 iOS 27 SDK（ITMS-90725），macos-latest 只带 Xcode 26；Xcode 27 在独立镜像上
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      TEAM_ID: TP3A22B9WT
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      # Kotlin/Native 编译器与平台库约 1GB，不缓存每次冷下载十分钟起
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: ${{ runner.os }}-konan-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: ${{ runner.os }}-konan-
+
+      - name: Prepare version & page channel
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          TINYUI_CHANNEL: ${{ inputs.tinyui_channel }}
+        run: |
+          [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "❌ 版本号须为 x.y.z"; exit 1; }
+          # 前半段与 Android 的 versionCode 同一算法
+          CODE=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          echo "MARKETING_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$CODE.${{ github.run_number }}" >> "$GITHUB_ENV"
+          # Gradle 由 Xcode 的构建脚本调起，传不进 -P，写进用户级配置
+          mkdir -p ~/.gradle && echo "tinyui.channel=$TINYUI_CHANNEL" >> ~/.gradle/gradle.properties
+
+      - name: Install ASC API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] || { echo "❌ 缺 ASC_* secrets"; exit 1; }
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$KEY")
+          echo "ASC_KEY_PATH=$KEY" >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/TrendingAI.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive > "$RUNNER_TEMP/archive.log" 2>&1 || { tail -n 120 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Upload to App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/TrendingAI.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Upload archive log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-archive-log
+          path: ${{ runner.temp }}/archive.log
+          if-no-files-found: ignore
