@@ -126,21 +126,24 @@ class FavoriteRepositoryTest {
     }
 
     @Test
-    fun 排队等锁时登出_轮到后不写回本地() = runTest {
+    fun 排队等锁时登出_轮到后不写回本地_也不上传登出后的匿名收藏() = runTest {
         settings.setFavoritesMerged(true)
         api.seedServer(gh("a/b"))
         val repo = repo()
-        // 第一个同步持锁期间：第二个同步排队，随后登出
+        // 第一个同步持锁期间：第二个同步排队，随后登出，又以匿名身份收藏了一条
         api.whileInFlight = {
             api.whileInFlight = {}
             launch(start = CoroutineStart.UNDISPATCHED) { repo.sync() }
             repo.onSignOut()
+            settings.replaceFavorites(listOf(gh("x/y")))
         }
 
         repo.sync()
         advanceUntilIdle()
 
-        assertEquals(emptyList(), settings.currentFavorites())
+        assertEquals(listOf("x/y"), settings.currentFavorites().map { it.externalId })
+        assertEquals(0, api.batchCount)
+        assertEquals(1, api.getCount) // 只有登出前已发出的那次
     }
 
     @Test

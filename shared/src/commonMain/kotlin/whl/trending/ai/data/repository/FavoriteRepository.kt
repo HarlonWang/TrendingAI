@@ -70,6 +70,7 @@ class FavoriteRepository(
         val started = session
         if (!loggedIn()) return
         mutex.withLock {
+            if (session != started) return
             runCatching {
                 if (!settings.favoritesMerged()) {
                     // 首次登录合并：全部本地收藏（含匿名期 + 存量，externalId 回填）batch 上云
