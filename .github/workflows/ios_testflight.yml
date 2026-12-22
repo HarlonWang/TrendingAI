@@ -68,6 +68,8 @@ jobs:
           echo "BUILD_NUMBER=${{ github.run_number }}.${{ github.run_attempt }}" >> "$GITHUB_ENV"
           # Gradle 由 Xcode 的构建脚本调起，传不进 -P，写进用户级配置
           mkdir -p ~/.gradle && echo "tinyui.channel=$TINYUI_CHANNEL" >> ~/.gradle/gradle.properties
+          # Release 链接在 Gradle 进程里跑，实测堆峰值约 5.5 GB，仓库默认的 4 GB 会 OOM；本机型共 7 GB，再大没有余地
+          echo "org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
 
       - name: Install ASC API key
         env:
