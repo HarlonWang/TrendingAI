@@ -4,6 +4,7 @@ import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.setAnalyticsUser
 import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.core.analytics.track
+import whl.trending.ai.data.local.SettingsManager
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeResponse
 import whl.trending.ai.data.model.MeUser
@@ -13,7 +14,11 @@ import whl.trending.ai.data.remote.ApiException
 import whl.trending.ai.data.remote.TrendingApi
 
 // open：便于测试以子类替身注入（保持手动 DI，不引入 mock 框架）
-open class UserRepository(private val api: TrendingApi = TrendingApi()) {
+open class UserRepository(
+    private val api: TrendingApi = TrendingApi(),
+    /** 惰性取：单测里全局设置初始化不了 */
+    private val settings: () -> SettingsManager = { globalSettingsManager },
+) {
 
     // 真正的测试注入点：只覆写下面的 fetchMe 不影响 syncMe——syncMe 直接调这里，会打真网络
     open suspend fun fetchMeResponse(fresh: Boolean = false): MeResponse = api.fetchMe(fresh)
@@ -30,19 +35,20 @@ open class UserRepository(private val api: TrendingApi = TrendingApi()) {
      */
     suspend fun syncMe(fresh: Boolean = false): MeUser? =
         try {
-            val billingEpoch = StoreBillingHolder.sessionEpoch
+            val epoch = StoreBillingHolder.sessionEpoch
             val me = fetchMeResponse(fresh)
-            globalSettingsManager.setUserAvatarUrl(me.user.avatarUrl)
-            globalSettingsManager.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
-            globalSettingsManager.setUserEmail(me.user.email)
-            globalSettingsManager.setIsPro(me.pro)
+            // 请求期间登出或注销过：响应属于上一个会话，落盘会把刚清掉的资料和账号标识写回来，
+            // 购买身份也会记到上一个人名下
+            if (StoreBillingHolder.sessionEpoch != epoch) return null
+            val settings = settings()
+            settings.setUserAvatarUrl(me.user.avatarUrl)
+            settings.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
+            settings.setUserEmail(me.user.email)
+            settings.setIsPro(me.pro)
             // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
             setAnalyticsUser(me.user.userId)
-            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）。两条防线：请求期间退出过登录的
-            // 响应属于上一个会话，不拿去对齐（否则下一个人的购买会记到上一个人名下）；对齐失败不影响本次同步的结果
-            if (StoreBillingHolder.sessionEpoch == billingEpoch) {
-                runCatching { StoreBillingHolder.instance?.identify(me.user.userId, globalSettingsManager.getOrCreateInstallId()) }
-            }
+            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）；对齐失败不影响本次同步的结果
+            runCatching { StoreBillingHolder.instance?.identify(me.user.userId, settings.getOrCreateInstallId()) }
             me.user
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -55,8 +61,9 @@ open class UserRepository(private val api: TrendingApi = TrendingApi()) {
      */
     suspend fun refreshPro(): ProRefreshResponse? {
         return try {
+            val epoch = StoreBillingHolder.sessionEpoch
             val result = api.refreshPro()
-            globalSettingsManager.setIsPro(result.pro)
+            if (StoreBillingHolder.sessionEpoch == epoch) settings().setIsPro(result.pro)
             result
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

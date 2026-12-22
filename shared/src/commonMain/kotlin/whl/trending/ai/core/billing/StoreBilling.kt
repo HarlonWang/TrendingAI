@@ -51,10 +51,18 @@ object StoreBillingHolder {
     @Volatile
     var instance: StoreBilling? = null
 
-    /** 每次退出登录加 1：跨过它的 `/api/me` 响应属于上一个会话，不得再拿去对齐购买身份。 */
+    /** 每次退出登录都会变：跨过它的 `/api/me` 响应属于上一个会话，不得再落盘或拿去对齐购买身份。 */
     @Volatile
     var sessionEpoch: Int = 0
         private set
+
+    /**
+     * 作废在途请求。清本地用户数据时必须同步调用：[signedOut] 由会话状态的收集协程触发，
+     * 晚于清理，中间回来的旧响应会把刚清掉的数据写回去。
+     */
+    fun invalidateSession() {
+        sessionEpoch++
+    }
 
     /** 退出登录 / 会话失效（非商店构建只推进 [sessionEpoch]）。 */
     fun signedOut() {

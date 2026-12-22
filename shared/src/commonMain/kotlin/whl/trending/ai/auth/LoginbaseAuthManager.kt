@@ -134,6 +134,7 @@ class LoginbaseAuthManager(
 
 /** 登出与注销的本地清理。仅限用户主动发起：它会清收藏等用户数据，被动的会话失效不得复用。 */
 private fun clearSignedInUserState() {
+    StoreBillingHolder.invalidateSession()
     globalSettingsManager.setUserAvatarUrl(null)
     globalSettingsManager.setGithubIdentity(null, null)
     globalSettingsManager.setUserEmail(null)

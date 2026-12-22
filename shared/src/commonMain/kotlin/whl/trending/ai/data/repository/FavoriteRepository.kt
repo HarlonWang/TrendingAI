@@ -13,6 +13,7 @@ import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.FavoriteItem
 import whl.trending.ai.data.model.PendingFavoriteOp
 import whl.trending.ai.data.remote.TrendingApi
+import kotlin.concurrent.Volatile
 
 /**
  * 收藏云同步引擎。本地缓存是 UI 即时真源，网络后台跑、失败留队列重试；
@@ -32,12 +33,17 @@ class FavoriteRepository(
     // 序列化所有网络同步，避免 flush 与全量覆盖交错导致缓存被旧快照回冲
     private val mutex = Mutex()
 
+    /** 每次登出加 1。登出不等 [mutex]（在途请求可能挂很久），改由在途任务发现自己过期后放弃写入。 */
+    @Volatile
+    private var session = 0
+
     /** 收藏：本地即时写入 + 埋点（沿用 SettingsManager 手势路径），随后后台推送。 */
     fun add(item: FavoriteItem) {
         val resolved = if (item.externalId.isBlank()) item.copy(externalId = item.resolvedExternalId) else item
         settings.addFavorite(resolved)
         if (canSyncOps()) {
-            scope.launch { pushOp(PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved)) }
+            val started = session
+            scope.launch { pushOp(started, PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved)) }
         }
     }
 
@@ -46,7 +52,8 @@ class FavoriteRepository(
         val existing = settings.currentFavorites().firstOrNull { it.url == url }
         settings.removeFavorite(url)
         if (existing != null && canSyncOps()) {
-            scope.launch { pushOp(PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null)) }
+            val started = session
+            scope.launch { pushOp(started, PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null)) }
         }
     }
 
@@ -57,6 +64,7 @@ class FavoriteRepository(
     suspend fun sync() {
         if (!loggedIn()) return
         mutex.withLock {
+            val started = session
             runCatching {
                 if (!settings.favoritesMerged()) {
                     // 首次登录合并：全部本地收藏（含匿名期 + 存量，externalId 回填）batch 上云
@@ -64,6 +72,7 @@ class FavoriteRepository(
                     if (local.isNotEmpty() && !api.batchPutFavorites(local)) {
                         return@runCatching // batch 失败：不置 merged、不覆盖本地，下次重试
                     }
+                    if (session != started) return@runCatching
                     settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
                     settings.setFavoritesMerged(true)
                 } else {
@@ -71,6 +80,7 @@ class FavoriteRepository(
                 }
                 // 全量拉取覆盖本地；叠加在途/未 flush 成功的 pending，避免刚发生的本地改动被旧快照冲掉
                 val server = api.fetchFavorites()
+                if (session != started) return@runCatching
                 val merged = applyPending(server, settings.getPendingFavoriteOps())
                 settings.replaceFavorites(merged)
             }
@@ -90,6 +100,7 @@ class FavoriteRepository(
 
     /** 登出清理，避免账号间串味。pending op 一并清掉不 flush——凭证已吊销，也发不出去。 */
     fun onSignOut() {
+        session++
         settings.clearFavoritesOnSignOut()
     }
 
@@ -103,8 +114,9 @@ class FavoriteRepository(
      * 入队一条 op 并尝试 flush，全程持 [mutex]。pending 键的读-改-写只允许在 mutex 内发生，
      * 否则并行 RMW 同一 prefs 键会 lost-update、静默丢收藏。
      */
-    private suspend fun pushOp(op: PendingFavoriteOp) {
+    private suspend fun pushOp(started: Int, op: PendingFavoriteOp) {
         mutex.withLock {
+            if (session != started) return
             enqueueLocked(op)
             // 匿名/无会话：留队列，下次 sync 再推
             if (loggedIn()) runCatching { flushPending() }

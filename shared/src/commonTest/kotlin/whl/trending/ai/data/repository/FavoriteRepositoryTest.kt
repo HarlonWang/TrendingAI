@@ -24,6 +24,8 @@ private class FakeApi : TrendingApi() {
     val puts = mutableListOf<FavoriteItem>()
     val deletes = mutableListOf<Pair<String, String>>()
     var failNextBatch = false
+    /** 请求已发出、响应未返回时执行，模拟在途期间登出 */
+    var whileInFlight: () -> Unit = {}
 
     private fun key(source: String, externalId: String) = "$source|$externalId"
 
@@ -33,6 +35,7 @@ private class FakeApi : TrendingApi() {
 
     override suspend fun fetchFavorites(): List<FavoriteItem> {
         getCount++
+        whileInFlight()
         return server.values.toList()
     }
 
@@ -51,6 +54,7 @@ private class FakeApi : TrendingApi() {
     override suspend fun batchPutFavorites(items: List<FavoriteItem>): Boolean {
         if (failNextBatch) { failNextBatch = false; return false }
         batchCount++
+        whileInFlight()
         items.forEach { server[key(it.source, it.externalId)] = it }
         return true
     }
@@ -100,6 +104,21 @@ class FavoriteRepositoryTest {
 
         // batch 上推的条目 externalId 已回填为 owner/repo
         assertEquals("foo/bar", api.server.keys.first().removePrefix("github|"))
+    }
+
+    @Test
+    fun 同步在途时登出_旧响应不写回本地() = runTest {
+        for (merged in listOf(true, false)) {
+            settings.setFavoritesMerged(merged)
+            settings.replaceFavorites(listOf(gh("a/b")))
+            val repo = repo()
+            api.whileInFlight = { repo.onSignOut() }
+
+            repo.sync()
+
+            assertEquals(emptyList(), settings.currentFavorites(), "merged=$merged")
+            assertFalse(settings.favoritesMerged(), "merged=$merged")
+        }
     }
 
     @Test
