@@ -14,8 +14,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,9 +132,12 @@ fun DeleteAccountSheet(
         onDeleted()
     }
 
+    // 请求在途时不许收起：结果没地方显示。只拦 onDismissRequest 不够——点外面时面板会先收起再回调。
+    // 回调要 remember：它是 rememberBottomSheetState 的 key，变了会重建状态
+    val allowChange = remember { { target: SheetValue -> !busy || target != SheetValue.Hidden } }
     SettingsBottomSheet(
-        // 删除请求在途时不许收起：结果没地方显示
         onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = allowChange),
         title = stringResource(Res.string.delete_account),
     ) {
         Column(
