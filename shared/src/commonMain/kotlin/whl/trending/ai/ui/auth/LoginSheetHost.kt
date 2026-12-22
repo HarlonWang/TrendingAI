@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,29 +38,16 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import trendingai.shared.generated.resources.Res
 import trendingai.shared.generated.resources.error_network
-import trendingai.shared.generated.resources.login_code_expired
-import trendingai.shared.generated.resources.login_code_hint
-import trendingai.shared.generated.resources.login_code_invalid
-import trendingai.shared.generated.resources.login_code_sent_to
-import trendingai.shared.generated.resources.login_code_spam_hint
 import trendingai.shared.generated.resources.login_code_title
 import trendingai.shared.generated.resources.login_continue
 import trendingai.shared.generated.resources.login_continue_github
 import trendingai.shared.generated.resources.login_email_hint
-import trendingai.shared.generated.resources.login_email_invalid
 import trendingai.shared.generated.resources.login_generic_error
 import trendingai.shared.generated.resources.login_oauth_failed
 import trendingai.shared.generated.resources.login_or
-import trendingai.shared.generated.resources.login_resend
-import trendingai.shared.generated.resources.login_resend_in
 import trendingai.shared.generated.resources.login_signup_hint
 import trendingai.shared.generated.resources.login_title
-import trendingai.shared.generated.resources.login_too_many_attempts
-import trendingai.shared.generated.resources.login_too_many_requests
-import trendingai.shared.generated.resources.login_too_many_requests_minutes
 import wang.harlon.eventbase.Eventbase
-import wang.harlon.loginbase.AuthError
-import wang.harlon.loginbase.LoginbaseException
 import whl.trending.ai.auth.GithubAuthResult
 import whl.trending.ai.auth.LoginSheetBus
 import whl.trending.ai.auth.LoginbaseAuthManager
@@ -128,12 +114,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
     val githubEnabled = remember { isGithubOAuthSupported }
 
     val genericError = stringResource(Res.string.login_generic_error)
-    val emailInvalid = stringResource(Res.string.login_email_invalid)
-    val codeInvalid = stringResource(Res.string.login_code_invalid)
-    val codeExpired = stringResource(Res.string.login_code_expired)
-    val tooManyAttempts = stringResource(Res.string.login_too_many_attempts)
-    val tooManyRequestsTemplate = stringResource(Res.string.login_too_many_requests)
-    val tooManyRequestsMinutesTemplate = stringResource(Res.string.login_too_many_requests_minutes)
+    val describe = authErrorText()
     val oauthFailed = stringResource(Res.string.login_oauth_failed)
     val networkError = stringResource(Res.string.error_network)
 
@@ -143,29 +124,6 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
             delay(1000)
             cooldown -= 1
         }
-    }
-
-    fun describe(e: Throwable): String = when {
-        e !is LoginbaseException.Api -> genericError
-        e.error == AuthError.INVALID_EMAIL -> emailInvalid
-        e.error == AuthError.INVALID_CODE -> codeInvalid
-        e.error == AuthError.CODE_EXPIRED -> codeExpired
-        e.error == AuthError.TOO_MANY_ATTEMPTS -> tooManyAttempts
-        e.error == AuthError.TOO_MANY_REQUESTS -> {
-            // 向上取整：宁可让用户多等几秒，也不能按提示重试时窗口还差几秒没过
-            val secs = e.retryAfterSeconds ?: 60
-            if (secs >= 60) tooManyRequestsMinutesTemplate.replace("%d", ((secs + 59) / 60).toString())
-            else tooManyRequestsTemplate.replace("%d", secs.toString())
-        }
-        else -> genericError
-    }
-
-    // 埋点归因**不能**复用 describe 的返回值：那是本地化文案，进了 props 就是多语言高基数脏值
-    fun reasonOf(e: Throwable): String = when (e) {
-        is LoginbaseException.Api -> e.rawError
-        is LoginbaseException.Network -> "network"
-        is LoginbaseException.MalformedResponse -> "malformed_response"
-        else -> "unknown"
     }
 
     fun send() {
@@ -193,7 +151,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                             AuthOutcome.ERROR,
                             method = "email",
                             source = source,
-                            reason = reasonOf(it),
+                            reason = authErrorReason(it),
                         ),
                         Eventbase.currentFlow(),
                     )
@@ -250,7 +208,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                             AuthOutcome.ERROR,
                             method = "email",
                             source = source,
-                            reason = reasonOf(it),
+                            reason = authErrorReason(it),
                         ),
                         Eventbase.currentFlow(),
                     )
@@ -280,44 +238,18 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                     )
                 }
 
-                Step.CODE -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(Res.string.login_code_sent_to).replace("%s", email.trim()),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(Res.string.login_code_spam_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { input ->
-                            code = input.filter { it.isDigit() }.take(6)
-                            // 填满 6 位自动提交，省一次点击
-                            if (code.length == 6 && !busy) verify()
-                        },
-                        label = { Text(stringResource(Res.string.login_code_hint)) },
-                        singleLine = true,
-                        enabled = !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(
-                        onClick = { send() },
-                        enabled = !busy && cooldown == 0,
-                    ) {
-                        Text(
-                            if (cooldown > 0) {
-                                stringResource(Res.string.login_resend_in).replace("%d", cooldown.toString())
-                            } else {
-                                stringResource(Res.string.login_resend)
-                            }
-                        )
-                    }
-                }
+                Step.CODE -> AuthCodeEntry(
+                    email = email.trim(),
+                    code = code,
+                    onCodeChange = {
+                        code = it
+                        // 填满 6 位自动提交，省一次点击
+                        if (code.length == 6 && !busy) verify()
+                    },
+                    busy = busy,
+                    cooldown = cooldown,
+                    onResend = ::send,
+                )
             }
 
             error?.let {

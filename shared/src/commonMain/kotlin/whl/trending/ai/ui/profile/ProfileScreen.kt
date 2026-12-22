@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -77,6 +78,8 @@ import trendingai.shared.generated.resources.account_tier_free
 import trendingai.shared.generated.resources.account_upgrade_cta
 import trendingai.shared.generated.resources.account_upgrade_hint
 import trendingai.shared.generated.resources.cancel
+import trendingai.shared.generated.resources.delete_account
+import trendingai.shared.generated.resources.delete_account_done
 import trendingai.shared.generated.resources.favorites
 import trendingai.shared.generated.resources.profile_load_failed
 import trendingai.shared.generated.resources.profile_quota_error
@@ -89,12 +92,14 @@ import trendingai.shared.generated.resources.profile_retry
 import trendingai.shared.generated.resources.sign_in
 import trendingai.shared.generated.resources.sign_out
 import trendingai.shared.generated.resources.sign_out_confirm
+import whl.trending.ai.auth.LoginbaseAuthManager
 import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.auth.isGithubOAuthSupported
 import whl.trending.ai.core.ProPaywall
 import whl.trending.ai.core.AccountLink
 import whl.trending.ai.core.DateTimeUtils
 import whl.trending.ai.data.local.globalSettingsManager
+import whl.trending.ai.data.model.MeUser
 import whl.trending.ai.data.model.QuotaResponse
 import wang.harlon.appsettings.ui.InfoDialog
 import whl.trending.ai.ui.common.LocalContentBottomPadding
@@ -106,7 +111,7 @@ import whl.trending.ai.ui.subscription.ManageSubscriptionItem
  * 个人中心：只讲「你是谁、你还剩多少额度、你收藏了什么」。
  *
  * 从上到下：身份区（含未登录引导）→ 套餐 & 用量（含升级 CTA）→ GitHub 主页入口卡
- * （仅 GitHub 用户）→ 收藏 → 退出登录。
+ * （仅 GitHub 用户）→ 收藏 → 退出登录 / 注销账号。
  *
  * 应用偏好全部在 [SettingsScreen]，入口挂在底栏的「⋯」扩展菜单上，本页不再重复。
  *
@@ -137,6 +142,9 @@ fun ProfileScreen(
     )
 
     var showSignOutDialog by remember { mutableStateOf(false) }
+    // 存打开那一刻的用户：注销成功会先把 uiState.user 清空，面板不能因此提前消失、丢掉完成提示
+    var deletingUser by remember { mutableStateOf<MeUser?>(null) }
+    var showDeletedDialog by remember { mutableStateOf(false) }
 
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -165,6 +173,29 @@ fun ProfileScreen(
                     Text(stringResource(Res.string.cancel))
                 }
             },
+        )
+    }
+
+    val deletionManager = globalAuthManager as? LoginbaseAuthManager
+    deletingUser?.let { user ->
+        if (deletionManager != null) {
+            DeleteAccountSheet(
+                manager = deletionManager,
+                user = user,
+                onDeleted = {
+                    deletingUser = null
+                    showDeletedDialog = true
+                },
+                onDismiss = { deletingUser = null },
+            )
+        }
+    }
+
+    if (showDeletedDialog) {
+        InfoDialog(
+            title = stringResource(Res.string.delete_account),
+            content = stringResource(Res.string.delete_account_done),
+            onDismiss = { showDeletedDialog = false },
         )
     }
 
@@ -276,6 +307,19 @@ fun ProfileScreen(
                             },
                             onClick = { showSignOutDialog = true },
                         )
+                        // 资料没加载出来时不给入口：不知道验证码会发到哪个邮箱
+                        uiState.user?.let { user ->
+                            settingsItem(
+                                icon = Icons.Default.DeleteForever,
+                                title = {
+                                    Text(
+                                        stringResource(Res.string.delete_account),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = { deletingUser = user },
+                            )
+                        }
                     }
                 }
             }
