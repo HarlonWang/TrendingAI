@@ -25,25 +25,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class FakeLocalAccount(guest: Boolean = false, private val mayOwnPurchase: Boolean = false) : LocalAccount {
+class FakeLocalAccount(guest: Boolean = false, private var purchaseOwner: String? = null) : LocalAccount {
     override val isGuest = MutableStateFlow(guest)
     var profileCleared = 0
     override fun currentIsGuest() = isGuest.value
     override fun setGuest(value: Boolean) { isGuest.value = value }
     override fun clearProfile() { profileCleared++ }
-    override fun mayOwnStorePurchase() = mayOwnPurchase
+    override fun guestPurchaseOwner() = purchaseOwner
+    override fun setGuestPurchaseOwner(userId: String?) { purchaseOwner = userId }
 }
 
 /** 未登录购买用的游客会话：有会话但界面按未登录；登录后不再是游客。 */
 class GuestSessionTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val requests = mutableListOf<String>()
+    private var proAwaited = 0
 
     @AfterTest
     fun tearDown() {
         scope.cancel()
         StoreBillingHolder.instance = null
-        StoreBillingHolder.purchasedThisSession = false
     }
 
     private fun manager(
@@ -62,7 +63,7 @@ class GuestSessionTest {
                 respond(body, guestStatus, headersOf(HttpHeaders.ContentType, "application/json"))
             }
         }
-        return LoginbaseAuthManager(client, scope, account) {}
+        return LoginbaseAuthManager(client, scope, account, clearLocalUserState = {}, awaitPro = { proAwaited++ })
     }
 
     @Test
@@ -117,11 +118,45 @@ class GuestSessionTest {
     }
 
     @Test
-    fun `没买过东西的游客登录——不碰商店恢复`() = runTest {
-        val billing = FakeBilling()
+    fun `没买过东西的游客登录——不碰商店`() = runTest {
+        val billing = FakeBilling(synced = true)
         StoreBillingHolder.instance = billing
-        manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true)).onSignedIn()
-        assertEquals(0, billing.restores)
+        manager(tokens = TokenPair("a0", "r0")).transferGuestPurchase("u-member")
+        assertEquals(0, billing.syncs)
+    }
+
+    @Test
+    fun `邮箱绑到了游客账号上——订阅原地不动，只清记录`() = runTest {
+        val billing = FakeBilling(synced = true)
+        StoreBillingHolder.instance = billing
+        val account = FakeLocalAccount(purchaseOwner = "u-guest")
+        manager(tokens = TokenPair("a0", "r0"), account = account).transferGuestPurchase("u-guest")
+        assertEquals(0, billing.syncs)
+        assertEquals(null, account.guestPurchaseOwner())
+    }
+
+    @Test
+    fun `切到已有账号——把游客的订阅转过来并等权益到账`() = runTest {
+        val billing = FakeBilling(synced = true)
+        StoreBillingHolder.instance = billing
+        val account = FakeLocalAccount(purchaseOwner = "u-guest")
+        manager(tokens = TokenPair("a0", "r0"), account = account).transferGuestPurchase("u-member")
+        assertEquals(1, billing.syncs)
+        assertEquals(1, proAwaited)
+        assertEquals(null, account.guestPurchaseOwner())
+    }
+
+    @Test
+    fun `转移没成——记录留着，下次还会再试`() = runTest {
+        val billing = FakeBilling(synced = null)
+        StoreBillingHolder.instance = billing
+        val account = FakeLocalAccount(purchaseOwner = "u-guest")
+        val manager = manager(tokens = TokenPair("a0", "r0"), account = account)
+        manager.transferGuestPurchase("u-member")
+        assertEquals("u-guest", account.guestPurchaseOwner())
+        assertEquals(0, proAwaited)
+        manager.transferGuestPurchase("u-member")
+        assertEquals(2, billing.syncs)
     }
 
     @Test
@@ -133,8 +168,8 @@ class GuestSessionTest {
         assertFalse(AuthState.LoggedOut.countsAsLoggedIn { true })
     }
 
-    private class FakeBilling : StoreBilling {
-        var restores = 0
+    private class FakeBilling(private val synced: Boolean?) : StoreBilling {
+        var syncs = 0
         override val store = "app_store"
         override val manageUrl = ""
         override val currentUserId: String? = "u-guest"
@@ -142,6 +177,7 @@ class GuestSessionTest {
         override fun reset() = Unit
         override suspend fun loadPlans(): List<StorePlan>? = null
         override suspend fun purchase(plan: String) = StorePurchaseResult.FAILED
-        override suspend fun restore(): Boolean? { restores++; return true }
+        override suspend fun restore(): Boolean? = null
+        override suspend fun syncPurchases(): Boolean? { syncs++; return synced }
     }
 }

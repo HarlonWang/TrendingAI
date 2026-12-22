@@ -1,7 +1,6 @@
 package whl.trending.ai.auth
 
 import kotlinx.coroutines.flow.Flow
-import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.data.local.globalSettingsManager
 
 /** [LoginbaseAuthManager] 要读写的本地账号状态。独立成接口只为单测：本地设置在单测环境初始化不了。 */
@@ -14,11 +13,12 @@ interface LocalAccount {
     fun currentIsGuest(): Boolean
     fun setGuest(value: Boolean)
 
-    /** 只清账号档案（头像、GitHub 身份、邮箱、Pro），不动收藏与偏好。 */
+    /** 只清账号档案（头像、GitHub 身份与令牌缓存、邮箱、Pro），不动收藏与偏好。 */
     fun clearProfile()
 
-    /** 当前会话名下可能有商店订阅：已是 Pro，或刚付完款还在等 webhook 落库。 */
-    fun mayOwnStorePurchase(): Boolean
+    /** 名下有商店订阅、还没归到登录账号的游客 user_id；null 表示没有待转移的。 */
+    fun guestPurchaseOwner(): String?
+    fun setGuestPurchaseOwner(userId: String?)
 }
 
 internal object SettingsLocalAccount : LocalAccount {
@@ -31,8 +31,11 @@ internal object SettingsLocalAccount : LocalAccount {
         globalSettingsManager.setGithubIdentity(null, null)
         globalSettingsManager.setUserEmail(null)
         globalSettingsManager.setIsPro(false)
+        GithubTokenProvider.shared.clear()
+        FollowingProvider.shared.clear()
+        OwnRepoEventsProvider.shared.clear()
     }
 
-    override fun mayOwnStorePurchase() =
-        globalSettingsManager.currentIsPro() || StoreBillingHolder.purchasedThisSession
+    override fun guestPurchaseOwner() = globalSettingsManager.currentGuestPurchaseOwner()
+    override fun setGuestPurchaseOwner(userId: String?) = globalSettingsManager.setGuestPurchaseOwner(userId)
 }

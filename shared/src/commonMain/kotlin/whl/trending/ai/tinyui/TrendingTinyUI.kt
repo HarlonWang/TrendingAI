@@ -162,7 +162,10 @@ object TrendingTinyUI {
      * 返回「我的」页仍是免费版，要到下次启动才变。权益等 webhook 落库，按收银台对账的同一节奏重查；不弹提示（页面已切成 Pro）。
      */
     private fun syncEntitlement() {
-        StoreBillingHolder.purchasedThisSession = true
+        // 权益要等 webhook，期间 isPro 还是 false：先记下是哪个游客买的，之后登录别的账号才知道要转移
+        if (globalSettingsManager.currentIsGuestSession()) {
+            globalSettingsManager.setGuestPurchaseOwner(StoreBillingHolder.instance?.currentUserId)
+        }
         scope.launch {
             val users = UserRepository()
             ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }

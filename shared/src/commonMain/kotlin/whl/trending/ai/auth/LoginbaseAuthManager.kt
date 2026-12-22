@@ -53,7 +53,8 @@ class LoginbaseAuthManager(
     val client: AuthClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val localAccount: LocalAccount = SettingsLocalAccount,
-    /** 可注入只为单测：本地设置在单测环境初始化不了 */
+    /** 与下一个参数一样，可注入只为单测：本地设置在单测环境初始化不了 */
+    private val awaitPro: suspend () -> Unit = ::awaitProOnServer,
     private val clearLocalUserState: () -> Unit = ::clearSignedInUserState,
 ) : AuthManager {
 
@@ -106,9 +107,12 @@ class LoginbaseAuthManager(
 
     override suspend fun ensureSession(): Boolean = guestMutex.withLock {
         // 恢复会话前不知道有没有登录，等它落定；不拿 accessToken() 判断，弱网下它为 null 但会话还在
-        if (client.authState.first { it != LoginbaseState.Unknown } !is LoginbaseState.SignedOut) return true
-        // 等上面的收集处理完这次「未登录」：它的收尾会清游客标记，晚于下面就把刚打的标记抹了
-        _authState.first { it == AuthState.LoggedOut }
+        // 未登录时还要等上面的收集处理完这次「未登录」：它的收尾会清游客标记，晚于下面就把刚打的标记抹了。
+        // 两个状态一起看：等待期间 OAuth 回跳可能换来会话，只等 LoggedOut 会永远等不到
+        val settled = combine(client.authState, _authState, ::Pair).first { (state, handled) ->
+            state != LoginbaseState.Unknown && (state !is LoginbaseState.SignedOut || handled == AuthState.LoggedOut)
+        }
+        if (settled.first !is LoginbaseState.SignedOut) return true
         // 被动失效的会话不清本地档案：留着的话，新建的游客会顶着上一个人的头像与 Pro
         StoreBillingHolder.invalidateSession()
         localAccount.clearProfile()
@@ -132,28 +136,34 @@ class LoginbaseAuthManager(
 
     /**
      * 登录成功（邮箱或 GitHub）后调用，此前不是游客则什么都不做。
-     *
-     * 邮箱没人用时服务端把它绑到当前游客账号，user_id 不变、订阅原地不动；否则是切到了另一个账号，
-     * 订阅还挂在原游客名下，要靠恢复购买让 RevenueCat 把它转过来（服务端收 TRANSFER 挪行）。
+     * 状态随之变成已登录，App 根部同步完账号会接着调 [transferGuestPurchase]。
      */
     fun onSignedIn() {
         if (!localAccount.currentIsGuest()) return
-        val billing = StoreBillingHolder.instance
-        val guestUserId = billing?.currentUserId
-        val mayOwnPurchase = localAccount.mayOwnStorePurchase()
         // 没经过登出就换了会话：在途的游客响应要作废，插件里缓存的游客 token 也要清（服务端不吊销旧会话，它仍然有效）
         StoreBillingHolder.invalidateSession()
         clearAuthTokenCache()
         localAccount.setGuest(false)
-        if (billing == null || !mayOwnPurchase) return
+    }
+
+    /**
+     * 把游客名下的商店订阅归到刚同步过的登录账号 [userId]。登录后与每次启动都调，没有待转移的就什么都不做。
+     *
+     * 邮箱没人用时服务端把它绑到了游客账号上，user_id 不变、订阅原地不动；否则是切到了另一个账号，
+     * 订阅还挂在原游客名下，要同步一次商店购买让 RevenueCat 转过来（服务端收 TRANSFER 挪行）。
+     * 没同步成就留着记录，下次启动再试——用户付过钱，不能因为一次断网就丢。
+     */
+    fun transferGuestPurchase(userId: String) {
+        val owner = localAccount.guestPurchaseOwner() ?: return
+        if (owner == userId) {
+            localAccount.setGuestPurchaseOwner(null)
+            return
+        }
+        val billing = StoreBillingHolder.instance ?: return
         scope.launch {
-            val users = UserRepository()
-            val me = users.syncMe() ?: return@launch
-            // 进程刚起、还没对齐过时拿不到游客的 user_id，退回按「Pro 掉了」判断
-            val switched = guestUserId?.let { it != me.userId } ?: !globalSettingsManager.currentIsPro()
-            if (switched && billing.restore() == true) {
-                ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }
-            }
+            val moved = billing.syncPurchases() ?: return@launch
+            localAccount.setGuestPurchaseOwner(null)
+            if (moved) awaitPro()
         }
     }
 
@@ -200,18 +210,20 @@ class LoginbaseAuthManager(
         }
 }
 
+/** 权益等 webhook 落库，按收银台对账的同一节奏重查。 */
+private suspend fun awaitProOnServer() {
+    val users = UserRepository()
+    ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }
+}
+
 /** 登出与注销的本地清理。仅限用户主动发起：它会清收藏等用户数据，被动的会话失效不得复用。 */
 private fun clearSignedInUserState() {
     StoreBillingHolder.invalidateSession()
-    globalSettingsManager.setUserAvatarUrl(null)
-    globalSettingsManager.setGithubIdentity(null, null)
-    globalSettingsManager.setUserEmail(null)
-    globalSettingsManager.setIsPro(false)
+    SettingsLocalAccount.clearProfile()
+    // 还没转移成的订阅也不留给下一个登录的人
+    SettingsLocalAccount.setGuestPurchaseOwner(null)
     globalSettingsManager.followServerDefault()
     globalFavoriteRepository.onSignOut()
-    GithubTokenProvider.shared.clear()
-    FollowingProvider.shared.clear()
-    OwnRepoEventsProvider.shared.clear()
 }
 
 /** GitHub 授权结束后，面板需要据此恢复 UI 的结果（成功不在此列——成功直接关面板） */

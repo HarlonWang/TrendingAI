@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import whl.trending.ai.auth.AuthState
+import whl.trending.ai.auth.LoginbaseAuthManager
 import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.auth.hasSession
 import whl.trending.ai.core.platform.isIosPlatform
@@ -156,7 +157,10 @@ fun App() {
     LaunchedEffect(authState) {
         if (authState is AuthState.LoggedIn) globalFavoriteRepository.requestSync()
         // 游客账号也要同步：它可能在商店买了 Pro
-        if (authState.hasSession) userRepository.syncMe()
+        val me = if (authState.hasSession) userRepository.syncMe() else null
+        if (me != null && authState is AuthState.LoggedIn) {
+            (globalAuthManager as? LoginbaseAuthManager)?.transferGuestPurchase(me.userId)
+        }
     }
 
     // 预热聊天模型目录，让选择器 chip 首次进 chat 前就绪。挂根部而非 HomeScreen：默认首页为

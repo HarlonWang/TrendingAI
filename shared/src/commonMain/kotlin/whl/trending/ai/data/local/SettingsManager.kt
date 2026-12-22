@@ -20,6 +20,7 @@ import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.ContentActionKind
 import whl.trending.ai.core.analytics.track
 import whl.trending.ai.core.platform.getSystemLocaleTag
+import whl.trending.ai.core.platform.isIosPlatform
 import wang.harlon.appsettings.language.APP_LANGUAGE_STORAGE_KEY
 import wang.harlon.appsettings.language.AppLanguage
 import wang.harlon.chatbase.model.FOLLOW_SERVER_DEFAULT
@@ -91,6 +92,7 @@ class SettingsManager(private val settings: ObservableSettings) {
     private val IS_PRO_KEY = "prefs_is_pro"
     private val AI_DATA_CONSENT_KEY = "prefs_ai_data_consent_version"
     private val GUEST_SESSION_KEY = "prefs_guest_session"
+    private val GUEST_PURCHASE_OWNER_KEY = "prefs_guest_purchase_owner"
     private val SPONSOR_PAGE_OPENED_AT_KEY = "prefs_sponsor_page_opened_at"
     private val CHECKOUT_OPENED_AT_KEY = "prefs_checkout_opened_at"
     // 存储 key 的字面量不随常量名改动——改了等于丢掉存量用户已选的模型
@@ -391,6 +393,13 @@ class SettingsManager(private val settings: ObservableSettings) {
         settings.putBoolean(GUEST_SESSION_KEY, value)
     }
 
+    /** 名下有商店订阅、还没归到登录账号的游客 user_id。落盘是因为转移可能跨重启才完成，见 `LoginbaseAuthManager.transferGuestPurchase`。 */
+    fun currentGuestPurchaseOwner(): String? = settings.getStringOrNull(GUEST_PURCHASE_OWNER_KEY)
+
+    fun setGuestPurchaseOwner(userId: String?) {
+        if (userId == null) settings.remove(GUEST_PURCHASE_OWNER_KEY) else settings.putString(GUEST_PURCHASE_OWNER_KEY, userId)
+    }
+
     /** 最近一次打开 GitHub Sponsors 赞助页的时间戳（epoch millis），0 表示无待对账的赞助意图。 */
     fun currentSponsorPageOpenedAt(): Long = settings.getLong(SPONSOR_PAGE_OPENED_AT_KEY, 0L)
 
@@ -484,7 +493,9 @@ class SettingsManager(private val settings: ObservableSettings) {
      */
     val tinyUIChannel: Flow<String> = settings.getStringFlow(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
-    fun currentTinyUIChannel(): String = settings.getString(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
+    /** iOS 不提供切换开关，旧包存下的覆盖值也不认，否则切到 staging 的人再也切不回来。 */
+    fun currentTinyUIChannel(): String =
+        if (isIosPlatform()) TinyUIBuild.CHANNEL else settings.getString(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
     fun setTinyUIChannel(value: String) {
         settings.putString(TINYUI_CHANNEL_KEY, value)

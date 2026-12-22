@@ -7,6 +7,7 @@ import com.revenuecat.purchases.kmp.ktx.awaitLogOut
 import com.revenuecat.purchases.kmp.ktx.awaitOfferings
 import com.revenuecat.purchases.kmp.ktx.awaitPurchase
 import com.revenuecat.purchases.kmp.ktx.awaitRestore
+import com.revenuecat.purchases.kmp.ktx.awaitSyncPurchases
 import com.revenuecat.purchases.kmp.models.Package
 import com.revenuecat.purchases.kmp.models.PurchasesTransactionException
 import kotlin.concurrent.Volatile
@@ -49,12 +50,14 @@ private class AppStoreBilling : StoreBilling {
     /** logIn / logOut 是异步的：全部经 [align] 串行，后发起的不会被先发起的盖掉。 */
     private val identity = Mutex()
 
-    /** 首次用到才 configure。未配 key 时抛出，由各调用点按「商店不可用」处理。 */
-    private fun purchases(): Purchases {
+    /** 首次用到才 configure；lazy 自带锁，拉价与对齐身份同时到也只配一次。未配 key 时抛出，由各调用点按「商店不可用」处理。 */
+    private val sdk: Purchases by lazy {
         check(APP_STORE_API_KEY.isNotEmpty()) { "RevenueCat iOS key 未配置" }
-        if (!Purchases.isConfigured) Purchases.configure(PurchasesConfiguration(APP_STORE_API_KEY))
-        return Purchases.sharedInstance
+        Purchases.configure(PurchasesConfiguration(APP_STORE_API_KEY))
+        Purchases.sharedInstance
     }
+
+    private fun purchases(): Purchases = sdk
 
     override fun identify(userId: String, installId: String) {
         target = userId to installId
@@ -86,7 +89,8 @@ private class AppStoreBilling : StoreBilling {
         val p = purchases()
         if (p.appUserID != want.first) p.awaitLogIn(want.first)
         p.setAttributes(mapOf("install_id" to want.second))
-        want.first
+        // 切换期间又换了人：这次作废，不能拿旧身份去下单
+        want.first.takeIf { target == want }
     }
 
     override suspend fun loadPlans(): List<StorePlan>? = try {
@@ -131,6 +135,15 @@ private class AppStoreBilling : StoreBilling {
         throw e
     } catch (e: Exception) {
         log("restore", e)
+        null
+    }
+
+    override suspend fun syncPurchases(): Boolean? = try {
+        if (align() == null) null else purchases().awaitSyncPurchases().entitlements.active.containsKey(ENTITLEMENT)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("sync purchases", e)
         null
     }
 

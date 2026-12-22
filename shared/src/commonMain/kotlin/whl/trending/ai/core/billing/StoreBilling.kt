@@ -34,7 +34,7 @@ interface StoreBilling {
      */
     fun identify(userId: String, installId: String)
 
-    /** 最近一次 [identify] 的 userId，未登录为 null。只用来比对账号有没有换，不代表它仍是当前会话。 */
+    /** 最近一次 [identify] 的 userId，未登录为 null。 */
     val currentUserId: String?
 
     /** 退出登录 / 会话失效：回到匿名身份，避免下一个登录的人继承上一个人的购买归属。 */
@@ -47,6 +47,9 @@ interface StoreBilling {
 
     /** true 恢复到 Pro，false 没有可恢复的订阅，null 恢复失败。 */
     suspend fun restore(): Boolean?
+
+    /** 不经用户操作的 [restore]：把本机商店账号的购买归到当前身份，不弹商店登录框。返回值同 [restore]。 */
+    suspend fun syncPurchases(): Boolean?
 }
 
 /** 本构建的商店结算；null 表示不走商店结算（外跳 Paddle）。由 Application 在启动时注入一次。 */
@@ -59,10 +62,6 @@ object StoreBillingHolder {
     var sessionEpoch: Int = 0
         private set
 
-    /** 本会话在商店买过或恢复成功过。权益要等 webhook，期间 isPro 还是 false，登录切换账号时靠它判断要不要把订阅带过去。 */
-    @Volatile
-    var purchasedThisSession: Boolean = false
-
     /**
      * 作废在途请求。清本地用户数据时必须同步调用：[signedOut] 由会话状态的收集协程触发，
      * 晚于清理，中间回来的旧响应会把刚清掉的数据写回去。
@@ -74,7 +73,6 @@ object StoreBillingHolder {
     /** 退出登录 / 会话失效（非商店构建只推进 [sessionEpoch]）。 */
     fun signedOut() {
         sessionEpoch++
-        purchasedThisSession = false
         instance?.reset()
     }
 }

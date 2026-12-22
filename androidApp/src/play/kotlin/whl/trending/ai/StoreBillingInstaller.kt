@@ -14,6 +14,7 @@ import com.revenuecat.purchases.awaitLogOut
 import com.revenuecat.purchases.awaitOfferings
 import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
+import com.revenuecat.purchases.awaitSyncPurchases
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,7 +105,8 @@ private class PlayStoreBilling(private val app: Application) : StoreBilling, App
         val p = purchases()
         if (p.appUserID != want.first) p.awaitLogIn(want.first)
         p.setAttributes(mapOf("install_id" to want.second))
-        want.first
+        // 切换期间又换了人：这次作废，不能拿旧身份去下单
+        want.first.takeIf { target == want }
     }
 
     override suspend fun loadPlans(): List<StorePlan>? = try {
@@ -150,6 +152,15 @@ private class PlayStoreBilling(private val app: Application) : StoreBilling, App
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "restore failed", e)
+        null
+    }
+
+    override suspend fun syncPurchases(): Boolean? = try {
+        if (align() == null) null else purchases().awaitSyncPurchases().entitlements.active.containsKey(ENTITLEMENT)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "sync purchases failed", e)
         null
     }
 
