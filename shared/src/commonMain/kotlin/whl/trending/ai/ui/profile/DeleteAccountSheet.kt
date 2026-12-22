@@ -137,7 +137,12 @@ fun DeleteAccountSheet(
     val allowChange = remember { { target: SheetValue -> !busy || target != SheetValue.Hidden } }
     SettingsBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = allowChange),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            // 不要半展开：错误提示会把面板撑过半屏，那时按返回只会缩到半展开，要按两次才关得掉
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            confirmValueChange = allowChange,
+        ),
         title = stringResource(Res.string.delete_account),
     ) {
         Column(
