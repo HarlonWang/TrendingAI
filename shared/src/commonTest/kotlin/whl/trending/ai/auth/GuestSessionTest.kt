@@ -5,12 +5,15 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import wang.harlon.loginbase.AuthClient
 import wang.harlon.loginbase.InMemoryTokenStore
 import wang.harlon.loginbase.TokenPair
@@ -160,6 +163,22 @@ class GuestSessionTest {
     }
 
     @Test
+    fun `转移途中登出——迟到的结果不动下一个游客的记录，也不再查权益`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        StoreBillingHolder.instance = FakeBilling(synced = true, gate = gate)
+        val account = FakeLocalAccount(purchaseOwner = "u-guest")
+        val manager = manager(tokens = TokenPair("a0", "r0"), account = account)
+        manager.transferGuestPurchase("u-member")
+
+        manager.signOut()
+        account.setGuestPurchaseOwner("u-next-guest")
+        gate.complete(Unit)
+
+        assertEquals("u-next-guest", account.guestPurchaseOwner())
+        assertEquals(0, proAwaited)
+    }
+
+    @Test
     fun `chat 的已登录——游客只有付费后才算`() {
         assertTrue(AuthState.LoggedIn.countsAsLoggedIn { false })
         assertTrue(AuthState.Guest.countsAsLoggedIn { true })
@@ -168,7 +187,7 @@ class GuestSessionTest {
         assertFalse(AuthState.LoggedOut.countsAsLoggedIn { true })
     }
 
-    private class FakeBilling(private val synced: Boolean?) : StoreBilling {
+    private class FakeBilling(private val synced: Boolean?, private val gate: CompletableDeferred<Unit>? = null) : StoreBilling {
         var syncs = 0
         override val store = "app_store"
         override val manageUrl = ""
@@ -178,6 +197,11 @@ class GuestSessionTest {
         override suspend fun loadPlans(): List<StorePlan>? = null
         override suspend fun purchase(plan: String) = StorePurchaseResult.FAILED
         override suspend fun restore(): Boolean? = null
-        override suspend fun syncPurchases(): Boolean? { syncs++; return synced }
+        override suspend fun syncPurchases(): Boolean? {
+            syncs++
+            // 与真 SDK 一样不响应取消
+            withContext(NonCancellable) { gate?.await() }
+            return synced
+        }
     }
 }

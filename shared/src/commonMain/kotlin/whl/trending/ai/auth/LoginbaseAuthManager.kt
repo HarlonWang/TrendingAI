@@ -4,8 +4,10 @@ import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +64,9 @@ class LoginbaseAuthManager(
 
     private val guestMutex = Mutex()
 
+    /** 进行中的 [transferGuestPurchase]。会话一结束就要取消，否则它会接着改下一个会话的状态。 */
+    private var transferJob: Job? = null
+
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -78,7 +83,10 @@ class LoginbaseAuthManager(
                     setAnalyticsUser(null)
                     // 主动登出与被动失效都经过这里：商店侧回到匿名身份
                     StoreBillingHolder.signedOut()
+                    transferJob?.cancel()
                     clearAuthTokenCache()
+                    // 被动失效不走 clearProfile()，留着的话界面已是未登录、点 star 仍会用上一个人的 GitHub 身份
+                    GithubTokenProvider.shared.clear()
                     // 会话被服务端终结（refresh 撞 invalid_refresh_token）：本地会话已清，
                     // 不提示的话用户只会发现自己莫名未登录。主动登出与「压根没会话」不提示
                     if (state.reason is SignOutReason.SessionEnded) {
@@ -160,8 +168,11 @@ class LoginbaseAuthManager(
             return
         }
         val billing = StoreBillingHolder.instance ?: return
-        scope.launch {
+        transferJob?.cancel()
+        transferJob = scope.launch {
             val moved = billing.syncPurchases() ?: return@launch
+            // 商店 SDK 的等待不响应取消，等它回来时可能已经登出，甚至换了下一个游客
+            ensureActive()
             localAccount.setGuestPurchaseOwner(null)
             if (moved) awaitPro()
         }
@@ -169,6 +180,7 @@ class LoginbaseAuthManager(
 
     override fun signOut() {
         scope.launch {
+            transferJob?.cancel()
             // 本地清理排在 client.signOut() 前：后者要等 DELETE /sessions 返回，慢网下可达 15s
             clearLocalUserState()
             setAnalyticsUser(null)
@@ -194,6 +206,7 @@ class LoginbaseAuthManager(
                 if (client.authState.value !is LoginbaseState.SignedOut) setAnalyticsUser(userId)
                 throw e
             }
+            transferJob?.cancel()
             clearLocalUserState()
             track(AppEvent.AccountDeletion(AccountDeletionStep.DELETED, ActionOutcome.OK))
         }.await()
