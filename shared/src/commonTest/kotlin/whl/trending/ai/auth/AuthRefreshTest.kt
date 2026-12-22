@@ -143,7 +143,7 @@ class AuthRefreshTest {
             httpEngine = MockEngine { throw RuntimeException("network down") }
         }
         assertNull(
-            LoginbaseAuthManager(client, managed(CoroutineScope(Dispatchers.Unconfined))).refreshAccessToken(),
+            LoginbaseAuthManager(client, managed(CoroutineScope(Dispatchers.Unconfined)), FakeLocalAccount()).refreshAccessToken(),
         )
         runCurrent()
 
@@ -162,7 +162,7 @@ class AuthRefreshTest {
             httpEngine = MockEngine { respond("", HttpStatusCode.OK) }
         }
         // 用 StandardTestDispatcher 才拦得住 init 里的 restore——Unconfined 会当场跑完
-        val manager = LoginbaseAuthManager(client, managed(CoroutineScope(StandardTestDispatcher(testScheduler))))
+        val manager = LoginbaseAuthManager(client, managed(CoroutineScope(StandardTestDispatcher(testScheduler))), FakeLocalAccount())
 
         assertEquals(AuthState.Unknown, manager.authState.value)
 
@@ -192,6 +192,6 @@ class AuthRefreshTest {
         }
         val client = AuthClient("https://x/auth", InMemoryTokenStore(tokens)) { httpEngine = engine }
         // 必须传 scope：默认的 Dispatchers.Main 在单测环境不存在（init 块会立刻炸）
-        return LoginbaseAuthManager(client, managed(CoroutineScope(Dispatchers.Unconfined)))
+        return LoginbaseAuthManager(client, managed(CoroutineScope(Dispatchers.Unconfined)), FakeLocalAccount())
     }
 }

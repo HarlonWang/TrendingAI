@@ -346,4 +346,14 @@
     <string name="hiring_detail_cities">Onsite cities</string>
     <string name="hiring_detail_stack">Tech stack</string>
     <string name="hiring_entry">Who is hiring</string>
+    <string name="consent_title">Before you chat</string>
+    <string name="consent_intro">AI chat is answered by models run by other companies. To do that, TrendingAI has to share what you send with them.</string>
+    <string name="consent_what_title">What is sent</string>
+    <string name="consent_what_body">The messages you send, any images you attach and any voice recordings you make, along with recent turns of the conversation for context.</string>
+    <string name="consent_who_title">Who receives it</string>
+    <string name="consent_who_body">Your request goes through TrendingAI's server to the provider of the model you use: OpenAI (United States) by default, or DeepSeek (China) or Zhipu AI (China) if you pick one of their models. Voice recordings and image generation are always handled by OpenAI.</string>
+    <string name="consent_use_title">How it is used</string>
+    <string name="consent_use_body">To generate your replies. TrendingAI also takes part in OpenAI's data sharing program: what you send to OpenAI models, and their replies, may be used by OpenAI to improve and train its models, and is kept on its servers for about 30 days. Please don't enter sensitive, confidential or personal information.</string>
+    <string name="consent_agree">Agree and continue</string>
+    <string name="consent_decline_note">If you don't agree, nothing is sent and chat stays unavailable. Everything else in the app keeps working.</string>
 </resources>

@@ -91,7 +91,8 @@ class ProfileViewModel(
                 if (previous == null || previous is AuthState.Unknown || previous == state) return@collect
                 when (state) {
                     AuthState.Unknown -> Unit // 落定后不会再回到未知
-                    is AuthState.LoggedOut -> {
+                    // 游客账号界面上就是未登录
+                    AuthState.LoggedOut, AuthState.Guest -> {
                         hasLoaded = false
                         loadJob?.cancel()
                         // 落回匿名态（非 loading，展示登录引导）而非 ProfileUiState() 的首屏 loading；

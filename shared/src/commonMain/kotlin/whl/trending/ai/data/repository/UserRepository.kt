@@ -57,6 +57,10 @@ open class UserRepository(
         settings.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
         settings.setUserEmail(me.user.email)
         settings.setIsPro(me.pro)
+        // 只往「不是游客」方向纠正：反过来写的话，绑定邮箱之前发出的旧响应会把刚登录的人标回游客
+        if (me.user.email != null || me.user.githubUserId != null) settings.setGuestSession(false)
+        // 付款成功后进程就被杀的，靠这里补记
+        if (me.pro && settings.currentIsGuestSession()) settings.setGuestPurchaseOwner(me.user.userId)
         // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
         setAnalyticsUser(me.user.userId)
         // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）；对齐失败不影响本次同步的结果

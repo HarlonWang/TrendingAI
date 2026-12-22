@@ -4,6 +4,7 @@ import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.ObservableSettings
 import com.russhwolf.settings.Settings
 import com.russhwolf.settings.coroutines.getBooleanFlow
+import com.russhwolf.settings.coroutines.getIntFlow
 import com.russhwolf.settings.coroutines.getLongFlow
 import com.russhwolf.settings.coroutines.getLongOrNullFlow
 import com.russhwolf.settings.coroutines.getStringFlow
@@ -19,6 +20,7 @@ import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.ContentActionKind
 import whl.trending.ai.core.analytics.track
 import whl.trending.ai.core.platform.getSystemLocaleTag
+import whl.trending.ai.core.platform.isIosPlatform
 import wang.harlon.appsettings.language.APP_LANGUAGE_STORAGE_KEY
 import wang.harlon.appsettings.language.AppLanguage
 import wang.harlon.chatbase.model.FOLLOW_SERVER_DEFAULT
@@ -65,6 +67,9 @@ data class SummaryLanguage(val isoCode: String?) {
     }
 }
 
+/** AI 数据共享说明的版本：服务商或用途变了就加 1，老用户会被重新征求同意。 */
+const val AI_DATA_CONSENT_VERSION = 1
+
 @OptIn(ExperimentalSettingsApi::class)
 class SettingsManager(private val settings: ObservableSettings) {
     // 旧 key prefs_language 存的是 AppLanguage 的 Int ordinal，界面语言库化后不再写、不迁移（老用户回到跟随系统一次），
@@ -85,6 +90,9 @@ class SettingsManager(private val settings: ObservableSettings) {
     private val USER_EMAIL_KEY = "prefs_user_email"
     private val FEED_HIGHLIGHTS_ONLY_KEY = "prefs_feed_filter_highlights"
     private val IS_PRO_KEY = "prefs_is_pro"
+    private val AI_DATA_CONSENT_KEY = "prefs_ai_data_consent_version"
+    private val GUEST_SESSION_KEY = "prefs_guest_session"
+    private val GUEST_PURCHASE_OWNER_KEY = "prefs_guest_purchase_owner"
     private val SPONSOR_PAGE_OPENED_AT_KEY = "prefs_sponsor_page_opened_at"
     private val CHECKOUT_OPENED_AT_KEY = "prefs_checkout_opened_at"
     // 存储 key 的字面量不随常量名改动——改了等于丢掉存量用户已选的模型
@@ -367,6 +375,31 @@ class SettingsManager(private val settings: ObservableSettings) {
         settings.putBoolean(IS_PRO_KEY, value)
     }
 
+    /** 已同意当前版本的 AI 数据共享说明（仅 iOS 征求，见 `ui/consent/AiDataConsentScreen.kt`）。 */
+    val aiDataConsented: Flow<Boolean> = settings.getIntFlow(AI_DATA_CONSENT_KEY, 0).map { it >= AI_DATA_CONSENT_VERSION }
+
+    fun currentAiDataConsented(): Boolean = settings.getInt(AI_DATA_CONSENT_KEY, 0) >= AI_DATA_CONSENT_VERSION
+
+    fun acceptAiDataConsent() {
+        settings.putInt(AI_DATA_CONSENT_KEY, AI_DATA_CONSENT_VERSION)
+    }
+
+    /** 当前会话是游客账号（未登录时在商店购买而静默建的）。含义与写入时机见 `auth/LocalAccount.kt`。 */
+    val isGuestSession: Flow<Boolean> = settings.getBooleanFlow(GUEST_SESSION_KEY, false)
+
+    fun currentIsGuestSession(): Boolean = settings.getBoolean(GUEST_SESSION_KEY, false)
+
+    fun setGuestSession(value: Boolean) {
+        settings.putBoolean(GUEST_SESSION_KEY, value)
+    }
+
+    /** 名下有商店订阅、还没归到登录账号的游客 user_id。落盘是因为转移可能跨重启才完成，见 `LoginbaseAuthManager.transferGuestPurchase`。 */
+    fun currentGuestPurchaseOwner(): String? = settings.getStringOrNull(GUEST_PURCHASE_OWNER_KEY)
+
+    fun setGuestPurchaseOwner(userId: String?) {
+        if (userId == null) settings.remove(GUEST_PURCHASE_OWNER_KEY) else settings.putString(GUEST_PURCHASE_OWNER_KEY, userId)
+    }
+
     /** 最近一次打开 GitHub Sponsors 赞助页的时间戳（epoch millis），0 表示无待对账的赞助意图。 */
     fun currentSponsorPageOpenedAt(): Long = settings.getLong(SPONSOR_PAGE_OPENED_AT_KEY, 0L)
 
@@ -460,7 +493,9 @@ class SettingsManager(private val settings: ObservableSettings) {
      */
     val tinyUIChannel: Flow<String> = settings.getStringFlow(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
-    fun currentTinyUIChannel(): String = settings.getString(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
+    /** iOS 不提供切换开关，旧包存下的覆盖值也不认，否则切到 staging 的人再也切不回来。 */
+    fun currentTinyUIChannel(): String =
+        if (isIosPlatform()) TinyUIBuild.CHANNEL else settings.getString(TINYUI_CHANNEL_KEY, TinyUIBuild.CHANNEL)
 
     fun setTinyUIChannel(value: String) {
         settings.putString(TINYUI_CHANNEL_KEY, value)

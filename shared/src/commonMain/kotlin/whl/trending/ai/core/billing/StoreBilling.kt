@@ -34,6 +34,9 @@ interface StoreBilling {
      */
     fun identify(userId: String, installId: String)
 
+    /** 最近一次 [identify] 的 userId，未登录为 null。 */
+    val currentUserId: String?
+
     /** 退出登录 / 会话失效：回到匿名身份，避免下一个登录的人继承上一个人的购买归属。 */
     fun reset()
 
@@ -44,6 +47,9 @@ interface StoreBilling {
 
     /** true 恢复到 Pro，false 没有可恢复的订阅，null 恢复失败。 */
     suspend fun restore(): Boolean?
+
+    /** 不经用户操作的 [restore]：把本机商店账号的购买归到当前身份，不弹商店登录框。返回值同 [restore]。 */
+    suspend fun syncPurchases(): Boolean?
 }
 
 /** 本构建的商店结算；null 表示不走商店结算（外跳 Paddle）。由 Application 在启动时注入一次。 */

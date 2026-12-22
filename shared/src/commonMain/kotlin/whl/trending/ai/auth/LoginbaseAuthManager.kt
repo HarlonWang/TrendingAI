@@ -1,14 +1,21 @@
 package whl.trending.ai.auth
 
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import wang.harlon.eventbase.Eventbase
 import wang.harlon.loginbase.AuthClient
@@ -18,6 +25,7 @@ import wang.harlon.loginbase.ClientPlatform
 import wang.harlon.loginbase.RefreshOutcome
 import wang.harlon.loginbase.SignOutReason
 import wang.harlon.loginbase.TokenStore
+import whl.trending.ai.core.ProCheckout
 import whl.trending.ai.core.analytics.AccountDeletionStep
 import whl.trending.ai.core.analytics.ActionOutcome
 import whl.trending.ai.core.analytics.AppEvent
@@ -30,6 +38,7 @@ import whl.trending.ai.core.platform.getDeviceInfo
 import whl.trending.ai.core.platform.isIosPlatform
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.clearAuthTokenCache
+import whl.trending.ai.data.repository.UserRepository
 import whl.trending.ai.data.repository.globalFavoriteRepository
 
 /** 注销前等积压埋点发完的上限 */
@@ -45,11 +54,18 @@ private const val AUTH_BASE_URL = "https://api.trendingai.cn/auth"
 class LoginbaseAuthManager(
     val client: AuthClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    /** 可注入只为单测：本地设置在单测环境初始化不了 */
+    private val localAccount: LocalAccount = SettingsLocalAccount,
+    /** 与下一个参数一样，可注入只为单测：本地设置在单测环境初始化不了 */
+    private val awaitPro: suspend () -> Unit = ::awaitProOnServer,
     private val clearLocalUserState: () -> Unit = ::clearSignedInUserState,
 ) : AuthManager {
 
     override val isSupported: Boolean = true
+
+    private val guestMutex = Mutex()
+
+    /** 进行中的 [transferGuestPurchase]。会话一结束就要取消，否则它会接着改下一个会话的状态。 */
+    private var transferJob: Job? = null
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
@@ -57,20 +73,27 @@ class LoginbaseAuthManager(
     init {
         scope.launch {
             client.restore()
-            client.authState.collect { state ->
+            var handled: LoginbaseState? = null
+            combine(client.authState, localAccount.isGuest, ::Pair).collect { (state, isGuest) ->
                 // 挂在这里而不是只挂 signOut()：被动失效不走那条路，落盘的 user_id
                 // 不清会一直带在之后的匿名事件上
-                if (state is LoginbaseState.SignedOut) {
+                // 游客标记变化也会走到这里，同一次登出只收尾一次，否则「登录已过期」会重复弹
+                if (state is LoginbaseState.SignedOut && state !== handled) {
+                    localAccount.setGuest(false)
                     setAnalyticsUser(null)
                     // 主动登出与被动失效都经过这里：商店侧回到匿名身份
                     StoreBillingHolder.signedOut()
+                    transferJob?.cancel()
                     clearAuthTokenCache()
+                    // 被动失效不走 clearProfile()，留着的话界面已是未登录、点 star 仍会用上一个人的 GitHub 身份
+                    GithubTokenProvider.shared.clear()
                     // 会话被服务端终结（refresh 撞 invalid_refresh_token）：本地会话已清，
                     // 不提示的话用户只会发现自己莫名未登录。主动登出与「压根没会话」不提示
                     if (state.reason is SignOutReason.SessionEnded) {
                         SignInFailureBus.emit(SignInFailureReason.SESSION_EXPIRED)
                     }
                 }
+                handled = state
                 _authState.value = when (state) {
                     // 原样透传：restore 之前「是否登录」还没有答案，当未登录会让登录用户在
                     // 那一小段里被按匿名对待（见 AuthState.Unknown）
@@ -78,7 +101,8 @@ class LoginbaseAuthManager(
                     is LoginbaseState.SignedOut -> AuthState.LoggedOut
                     // RefreshFailed 不是登出（库文档硬性要求）：多半只是弱网，当登出处理会把
                     // 漫游/地铁用户踢下线
-                    LoginbaseState.SignedIn, is LoginbaseState.RefreshFailed -> AuthState.LoggedIn
+                    LoginbaseState.SignedIn, is LoginbaseState.RefreshFailed ->
+                        if (isGuest) AuthState.Guest else AuthState.LoggedIn
                 }
             }
         }
@@ -89,8 +113,74 @@ class LoginbaseAuthManager(
         LoginSheetBus.request(source)
     }
 
+    override suspend fun ensureSession(): Boolean = guestMutex.withLock {
+        // 恢复会话前不知道有没有登录，等它落定；不拿 accessToken() 判断，弱网下它为 null 但会话还在
+        // 未登录时还要等上面的收集处理完这次「未登录」：它的收尾会清游客标记，晚于下面就把刚打的标记抹了。
+        // 两个状态一起看：等待期间 OAuth 回跳可能换来会话，只等 LoggedOut 会永远等不到
+        val settled = combine(client.authState, _authState, ::Pair).first { (state, handled) ->
+            state != LoginbaseState.Unknown && (state !is LoginbaseState.SignedOut || handled == AuthState.LoggedOut)
+        }
+        if (settled.first !is LoginbaseState.SignedOut) return true
+        // 被动失效的会话不清本地档案：留着的话，新建的游客会顶着上一个人的头像与 Pro
+        StoreBillingHolder.invalidateSession()
+        localAccount.clearProfile()
+        // 先标记再建：反过来会先闪一下「已登录」
+        localAccount.setGuest(true)
+        try {
+            client.signInAsGuest()
+            // 插件可能缓存着「没有 token」，不清的话下一个请求要先吃一次 401
+            clearAuthTokenCache()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            true // 等待期间用户自己登录了
+        } catch (e: Exception) {
+            false
+        } finally {
+            if (client.authState.value is LoginbaseState.SignedOut) localAccount.setGuest(false)
+        }
+    }
+
+    /**
+     * 登录成功（邮箱或 GitHub）后调用，此前不是游客则什么都不做。
+     * 状态随之变成已登录，App 根部同步完账号会接着调 [transferGuestPurchase]。
+     */
+    fun onSignedIn() {
+        if (!localAccount.currentIsGuest()) return
+        // 没经过登出就换了会话：在途的游客响应要作废，插件里缓存的游客 token 也要清（服务端不吊销旧会话，它仍然有效）
+        StoreBillingHolder.invalidateSession()
+        clearAuthTokenCache()
+        localAccount.setGuest(false)
+    }
+
+    /**
+     * 把游客名下的商店订阅归到刚同步过的登录账号 [userId]。登录后与每次启动都调，没有待转移的就什么都不做。
+     *
+     * 邮箱没人用时服务端把它绑到了游客账号上，user_id 不变、订阅原地不动；否则是切到了另一个账号，
+     * 订阅还挂在原游客名下，要同步一次商店购买让 RevenueCat 转过来（服务端收 TRANSFER 挪行）。
+     * 没同步成就留着记录，下次启动再试——用户付过钱，不能因为一次断网就丢。
+     */
+    fun transferGuestPurchase(userId: String) {
+        val owner = localAccount.guestPurchaseOwner() ?: return
+        if (owner == userId) {
+            localAccount.setGuestPurchaseOwner(null)
+            return
+        }
+        val billing = StoreBillingHolder.instance ?: return
+        transferJob?.cancel()
+        transferJob = scope.launch {
+            val moved = billing.syncPurchases() ?: return@launch
+            // 商店 SDK 的等待不响应取消，等它回来时可能已经登出，甚至换了下一个游客
+            ensureActive()
+            localAccount.setGuestPurchaseOwner(null)
+            if (moved) awaitPro()
+        }
+    }
+
     override fun signOut() {
         scope.launch {
+            transferJob?.cancel()
             // 本地清理排在 client.signOut() 前：后者要等 DELETE /sessions 返回，慢网下可达 15s
             clearLocalUserState()
             setAnalyticsUser(null)
@@ -116,6 +206,7 @@ class LoginbaseAuthManager(
                 if (client.authState.value !is LoginbaseState.SignedOut) setAnalyticsUser(userId)
                 throw e
             }
+            transferJob?.cancel()
             clearLocalUserState()
             track(AppEvent.AccountDeletion(AccountDeletionStep.DELETED, ActionOutcome.OK))
         }.await()
@@ -132,18 +223,20 @@ class LoginbaseAuthManager(
         }
 }
 
+/** 权益等 webhook 落库，按收银台对账的同一节奏重查。 */
+private suspend fun awaitProOnServer() {
+    val users = UserRepository()
+    ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }
+}
+
 /** 登出与注销的本地清理。仅限用户主动发起：它会清收藏等用户数据，被动的会话失效不得复用。 */
 private fun clearSignedInUserState() {
     StoreBillingHolder.invalidateSession()
-    globalSettingsManager.setUserAvatarUrl(null)
-    globalSettingsManager.setGithubIdentity(null, null)
-    globalSettingsManager.setUserEmail(null)
-    globalSettingsManager.setIsPro(false)
+    SettingsLocalAccount.clearProfile()
+    // 还没转移成的订阅也不留给下一个登录的人
+    SettingsLocalAccount.setGuestPurchaseOwner(null)
     globalSettingsManager.followServerDefault()
     globalFavoriteRepository.onSignOut()
-    GithubTokenProvider.shared.clear()
-    FollowingProvider.shared.clear()
-    OwnRepoEventsProvider.shared.clear()
 }
 
 /** GitHub 授权结束后，面板需要据此恢复 UI 的结果（成功不在此列——成功直接关面板） */

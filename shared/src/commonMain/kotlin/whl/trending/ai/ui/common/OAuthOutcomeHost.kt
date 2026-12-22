@@ -56,6 +56,7 @@ fun OAuthOutcomeHost() {
             client.consumeOauthResult()
             when (outcome) {
                 is OAuthOutcome.SignedIn -> {
+                    (globalAuthManager as? LoginbaseAuthManager)?.onSignedIn()
                     // 冷启动路径面板已不在，source 记成 cold_start 而不是不报——漏斗少终态更难查
                     track(
                         AppEvent.AuthFinished(

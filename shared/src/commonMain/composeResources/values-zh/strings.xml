@@ -346,4 +346,14 @@
     <string name="hiring_detail_cities">办公城市</string>
     <string name="hiring_detail_stack">技术栈</string>
     <string name="hiring_entry">谁在招人</string>
+    <string name="consent_title">开始对话前</string>
+    <string name="consent_intro">AI 对话由其他公司运营的模型回答，为此 TrendingAI 需要把你发送的内容共享给它们。</string>
+    <string name="consent_what_title">会发送什么</string>
+    <string name="consent_what_body">你发送的消息、附上的图片、录制的语音，以及作为上下文的最近几轮对话。</string>
+    <string name="consent_who_title">发送给谁</string>
+    <string name="consent_who_body">请求经 TrendingAI 的服务器转发给你所用模型的提供商：默认是 OpenAI（美国）；你选择 DeepSeek 或智谱的模型时，则是 DeepSeek（中国）或智谱 AI（中国）。语音转写与图片生成始终由 OpenAI 处理。</string>
+    <string name="consent_use_title">作何用途</string>
+    <string name="consent_use_body">用于生成回复。此外，TrendingAI 参与了 OpenAI 的数据共享计划：你发送给 OpenAI 模型的内容及其回复，可能被 OpenAI 用于改进和训练模型，并在其服务器上留存约 30 天。请不要输入敏感、机密或个人信息。</string>
+    <string name="consent_agree">同意并继续</string>
+    <string name="consent_decline_note">不同意则不会发送任何内容，AI 对话不可用，其他功能不受影响。</string>
 </resources>
