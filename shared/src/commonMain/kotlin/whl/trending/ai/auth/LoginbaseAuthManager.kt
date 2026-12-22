@@ -4,10 +4,12 @@ import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import wang.harlon.eventbase.Eventbase
 import wang.harlon.loginbase.AuthClient
 import wang.harlon.loginbase.AuthState as LoginbaseState
@@ -16,6 +18,8 @@ import wang.harlon.loginbase.ClientPlatform
 import wang.harlon.loginbase.RefreshOutcome
 import wang.harlon.loginbase.SignOutReason
 import wang.harlon.loginbase.TokenStore
+import whl.trending.ai.core.analytics.AccountDeletionStep
+import whl.trending.ai.core.analytics.ActionOutcome
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.AuthAction
 import whl.trending.ai.core.analytics.setAnalyticsUser
@@ -28,6 +32,9 @@ import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.clearAuthTokenCache
 import whl.trending.ai.data.repository.globalFavoriteRepository
 
+/** 注销前等积压埋点发完的上限 */
+private const val FLUSH_TIMEOUT_MS = 5_000L
+
 /** loginbase 服务端挂载点（`/auth` 前缀，与 api.trendingai.cn 同域） */
 private const val AUTH_BASE_URL = "https://api.trendingai.cn/auth"
 
@@ -38,6 +45,8 @@ private const val AUTH_BASE_URL = "https://api.trendingai.cn/auth"
 class LoginbaseAuthManager(
     val client: AuthClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    /** 可注入只为单测：本地设置在单测环境初始化不了 */
+    private val clearLocalUserState: () -> Unit = ::clearSignedInUserState,
 ) : AuthManager {
 
     override val isSupported: Boolean = true
@@ -90,6 +99,28 @@ class LoginbaseAuthManager(
         }
     }
 
+    /**
+     * 凭邮箱验证码注销账号，失败抛 loginbase 的异常且保持登录。
+     *
+     * 在进程级 [scope] 里跑：请求发出后账号可能已经删了，调用方（面板）中途消失也得把本地收尾做完。
+     */
+    suspend fun deleteAccount(code: String, userId: String) {
+        scope.async {
+            // 队列里的事件带着 user_id。留到注销之后才上传，会把刚抹掉的账号标识又写回服务端，
+            // 所以先停止打标、把积压发完；发不完（弱网）也不拦注销
+            setAnalyticsUser(null)
+            withTimeoutOrNull(FLUSH_TIMEOUT_MS) { Eventbase.flush() }
+            try {
+                client.deleteAccount(code)
+            } catch (e: Throwable) {
+                if (client.authState.value !is LoginbaseState.SignedOut) setAnalyticsUser(userId)
+                throw e
+            }
+            clearLocalUserState()
+            track(AppEvent.AccountDeletion(AccountDeletionStep.DELETED, ActionOutcome.OK))
+        }.await()
+    }
+
     override suspend fun getAccessToken(): String? = client.accessToken()
 
     override suspend fun refreshAccessToken(): String? =
@@ -99,19 +130,20 @@ class LoginbaseAuthManager(
             // Failed（弱网等暂时性）/ NoSession 不提示，会话可能好好的
             else -> null
         }
+}
 
-    /** 登出的本地清理。仅限用户主动登出：它会清收藏等用户数据，被动的会话失效不得复用。 */
-    private fun clearLocalUserState() {
-        globalSettingsManager.setUserAvatarUrl(null)
-        globalSettingsManager.setGithubIdentity(null, null)
-        globalSettingsManager.setUserEmail(null)
-        globalSettingsManager.setIsPro(false)
-        globalSettingsManager.followServerDefault()
-        globalFavoriteRepository.onSignOut()
-        GithubTokenProvider.shared.clear()
-        FollowingProvider.shared.clear()
-        OwnRepoEventsProvider.shared.clear()
-    }
+/** 登出与注销的本地清理。仅限用户主动发起：它会清收藏等用户数据，被动的会话失效不得复用。 */
+private fun clearSignedInUserState() {
+    StoreBillingHolder.invalidateSession()
+    globalSettingsManager.setUserAvatarUrl(null)
+    globalSettingsManager.setGithubIdentity(null, null)
+    globalSettingsManager.setUserEmail(null)
+    globalSettingsManager.setIsPro(false)
+    globalSettingsManager.followServerDefault()
+    globalFavoriteRepository.onSignOut()
+    GithubTokenProvider.shared.clear()
+    FollowingProvider.shared.clear()
+    OwnRepoEventsProvider.shared.clear()
 }
 
 /** GitHub 授权结束后，面板需要据此恢复 UI 的结果（成功不在此列——成功直接关面板） */

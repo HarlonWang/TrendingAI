@@ -1,11 +1,13 @@
 package whl.trending.ai.data.repository
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import whl.trending.ai.auth.AuthState
 import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.data.local.SettingsManager
@@ -13,6 +15,7 @@ import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.FavoriteItem
 import whl.trending.ai.data.model.PendingFavoriteOp
 import whl.trending.ai.data.remote.TrendingApi
+import kotlin.concurrent.Volatile
 
 /**
  * 收藏云同步引擎。本地缓存是 UI 即时真源，网络后台跑、失败留队列重试；
@@ -28,16 +31,23 @@ class FavoriteRepository(
      */
     private val loggedIn: () -> Boolean = { globalAuthManager.authState.value is AuthState.LoggedIn },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** 登出清理在主线程跑；「核对会话 + 写入」也放到主线程，两者就不会穿插 */
+    private val writeDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
     // 序列化所有网络同步，避免 flush 与全量覆盖交错导致缓存被旧快照回冲
     private val mutex = Mutex()
+
+    /** 每次登出加 1。登出不等 [mutex]（在途请求可能挂很久），改由在途任务发现自己过期后放弃写入。 */
+    @Volatile
+    private var session = 0
 
     /** 收藏：本地即时写入 + 埋点（沿用 SettingsManager 手势路径），随后后台推送。 */
     fun add(item: FavoriteItem) {
         val resolved = if (item.externalId.isBlank()) item.copy(externalId = item.resolvedExternalId) else item
         settings.addFavorite(resolved)
         if (canSyncOps()) {
-            scope.launch { pushOp(PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved)) }
+            val started = session
+            scope.launch { pushOp(started, PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved)) }
         }
     }
 
@@ -46,7 +56,8 @@ class FavoriteRepository(
         val existing = settings.currentFavorites().firstOrNull { it.url == url }
         settings.removeFavorite(url)
         if (existing != null && canSyncOps()) {
-            scope.launch { pushOp(PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null)) }
+            val started = session
+            scope.launch { pushOp(started, PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null)) }
         }
     }
 
@@ -55,8 +66,11 @@ class FavoriteRepository(
      * 内部吞掉网络异常：失败保留本地态，下次再试。
      */
     suspend fun sync() {
+        // 在排队等锁之前取：等锁期间登出过的同步，同样属于上一个会话
+        val started = session
         if (!loggedIn()) return
         mutex.withLock {
+            if (session != started) return
             runCatching {
                 if (!settings.favoritesMerged()) {
                     // 首次登录合并：全部本地收藏（含匿名期 + 存量，externalId 回填）batch 上云
@@ -64,15 +78,19 @@ class FavoriteRepository(
                     if (local.isNotEmpty() && !api.batchPutFavorites(local)) {
                         return@runCatching // batch 失败：不置 merged、不覆盖本地，下次重试
                     }
-                    settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
-                    settings.setFavoritesMerged(true)
+                    val current = writeIfCurrent(started) {
+                        settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
+                        settings.setFavoritesMerged(true)
+                    }
+                    if (!current) return@runCatching
                 } else {
-                    flushPending()
+                    flushPending(started)
                 }
                 // 全量拉取覆盖本地；叠加在途/未 flush 成功的 pending，避免刚发生的本地改动被旧快照冲掉
                 val server = api.fetchFavorites()
-                val merged = applyPending(server, settings.getPendingFavoriteOps())
-                settings.replaceFavorites(merged)
+                writeIfCurrent(started) {
+                    settings.replaceFavorites(applyPending(server, settings.getPendingFavoriteOps()))
+                }
             }
         }
     }
@@ -90,6 +108,7 @@ class FavoriteRepository(
 
     /** 登出清理，避免账号间串味。pending op 一并清掉不 flush——凭证已吊销，也发不出去。 */
     fun onSignOut() {
+        session++
         settings.clearFavoritesOnSignOut()
     }
 
@@ -103,12 +122,17 @@ class FavoriteRepository(
      * 入队一条 op 并尝试 flush，全程持 [mutex]。pending 键的读-改-写只允许在 mutex 内发生，
      * 否则并行 RMW 同一 prefs 键会 lost-update、静默丢收藏。
      */
-    private suspend fun pushOp(op: PendingFavoriteOp) {
+    private suspend fun pushOp(started: Int, op: PendingFavoriteOp) {
         mutex.withLock {
-            enqueueLocked(op)
+            if (!writeIfCurrent(started) { enqueueLocked(op) }) return
             // 匿名/无会话：留队列，下次 sync 再推
-            if (loggedIn()) runCatching { flushPending() }
+            if (loggedIn()) runCatching { flushPending(started) }
         }
+    }
+
+    /** 会话没变才写入；返回是否写了。 */
+    private suspend fun writeIfCurrent(started: Int, write: () -> Unit): Boolean = withContext(writeDispatcher) {
+        (session == started).also { if (it) write() }
     }
 
     /** 必须在 [mutex] 内调用。同一 (op,url) 去重合并：保留最新一条，避免同键 op 堆积。 */
@@ -118,11 +142,13 @@ class FavoriteRepository(
     }
 
     /** 逐条推送队列；成功的移出队列，遇失败保留剩余（含当前）待下次重试。必须在 [mutex] 内调用。 */
-    private suspend fun flushPending() {
+    private suspend fun flushPending(started: Int) {
         val ops = settings.getPendingFavoriteOps()
         if (ops.isEmpty()) return
         val done = mutableListOf<PendingFavoriteOp>()
         for (op in ops) {
+            // 登出后别再发：换号登录的话，剩下的会记到新账号名下
+            if (session != started) return
             val ok = when (op.op) {
                 "add" -> op.item?.let { api.putFavorite(withResolvedId(it)) } ?: true
                 "delete" -> api.deleteFavorite(op.source, op.externalId)
@@ -131,7 +157,9 @@ class FavoriteRepository(
             if (ok) done += op else break
         }
         if (done.isNotEmpty()) {
-            settings.setPendingFavoriteOps(settings.getPendingFavoriteOps().filterNot { it in done })
+            writeIfCurrent(started) {
+                settings.setPendingFavoriteOps(settings.getPendingFavoriteOps().filterNot { it in done })
+            }
         }
     }
 

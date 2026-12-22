@@ -134,6 +134,13 @@ sealed class AppEvent(
 
     data object SignedOut : AppEvent("signed_out")
 
+    /** 注销账号。`reason` 取 loginbase 错误串或服务端的拒绝原因；DELETED + OK 那条不带 user_id。 */
+    data class AccountDeletion(
+        val step: AccountDeletionStep,
+        val outcome: ActionOutcome,
+        val reason: String? = null,
+    ) : AppEvent("account_deletion", mapOf("step" to step, "outcome" to outcome, "reason" to reason))
+
     data class UpsellClicked(val source: String, val target: UpsellTarget) :
         AppEvent("upsell_clicked", mapOf("source" to source, "target" to target))
 
@@ -326,6 +333,8 @@ enum class SubscriptionActionKind { MANAGE, CANCEL }
 enum class NewsletterActionKind { BANNER_CLICKED, BANNER_DISMISSED, SUBMIT, CANCEL }
 
 enum class ActionOutcome { OK, ERROR }
+
+enum class AccountDeletionStep { CODE_SENT, DELETED }
 
 enum class ForceUpdateStep { SHOWN, CLICKED }
 

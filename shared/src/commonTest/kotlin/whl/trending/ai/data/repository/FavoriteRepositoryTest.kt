@@ -3,6 +3,9 @@ package whl.trending.ai.data.repository
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.ObservableSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -24,6 +27,8 @@ private class FakeApi : TrendingApi() {
     val puts = mutableListOf<FavoriteItem>()
     val deletes = mutableListOf<Pair<String, String>>()
     var failNextBatch = false
+    /** 请求已发出、响应未返回时执行，模拟在途期间登出 */
+    var whileInFlight: () -> Unit = {}
 
     private fun key(source: String, externalId: String) = "$source|$externalId"
 
@@ -33,11 +38,13 @@ private class FakeApi : TrendingApi() {
 
     override suspend fun fetchFavorites(): List<FavoriteItem> {
         getCount++
+        whileInFlight()
         return server.values.toList()
     }
 
     override suspend fun putFavorite(item: FavoriteItem): Boolean {
         puts += item
+        whileInFlight()
         server[key(item.source, item.externalId)] = item
         return true
     }
@@ -51,6 +58,7 @@ private class FakeApi : TrendingApi() {
     override suspend fun batchPutFavorites(items: List<FavoriteItem>): Boolean {
         if (failNextBatch) { failNextBatch = false; return false }
         batchCount++
+        whileInFlight()
         items.forEach { server[key(it.source, it.externalId)] = it }
         return true
     }
@@ -61,7 +69,7 @@ class FavoriteRepositoryTest {
     private lateinit var api: FakeApi
 
     private fun repo(loggedIn: Boolean = true) =
-        FavoriteRepository(settings, api, loggedIn = { loggedIn })
+        FavoriteRepository(settings, api, loggedIn = { loggedIn }, writeDispatcher = Dispatchers.Unconfined)
 
     private fun gh(name: String, ext: String = name) = FavoriteItem(
         url = "https://github.com/$name",
@@ -100,6 +108,56 @@ class FavoriteRepositoryTest {
 
         // batch 上推的条目 externalId 已回填为 owner/repo
         assertEquals("foo/bar", api.server.keys.first().removePrefix("github|"))
+    }
+
+    @Test
+    fun 同步在途时登出_旧响应不写回本地() = runTest {
+        for (merged in listOf(true, false)) {
+            settings.setFavoritesMerged(merged)
+            settings.replaceFavorites(listOf(gh("a/b")))
+            val repo = repo()
+            api.whileInFlight = { repo.onSignOut() }
+
+            repo.sync()
+
+            assertEquals(emptyList(), settings.currentFavorites(), "merged=$merged")
+            assertFalse(settings.favoritesMerged(), "merged=$merged")
+        }
+    }
+
+    @Test
+    fun 排队等锁时登出_轮到后不写回本地_也不上传登出后的匿名收藏() = runTest {
+        settings.setFavoritesMerged(true)
+        api.seedServer(gh("a/b"))
+        val repo = repo()
+        // 第一个同步持锁期间：第二个同步排队，随后登出，又以匿名身份收藏了一条
+        api.whileInFlight = {
+            api.whileInFlight = {}
+            launch(start = CoroutineStart.UNDISPATCHED) { repo.sync() }
+            repo.onSignOut()
+            settings.replaceFavorites(listOf(gh("x/y")))
+        }
+
+        repo.sync()
+        advanceUntilIdle()
+
+        assertEquals(listOf("x/y"), settings.currentFavorites().map { it.externalId })
+        assertEquals(0, api.batchCount)
+        assertEquals(1, api.getCount) // 只有登出前已发出的那次
+    }
+
+    @Test
+    fun 逐条推送时登出_剩余操作不再发送也不写回队列() = runTest {
+        settings.setFavoritesMerged(true)
+        settings.setPendingFavoriteOps(listOf("a/b", "c/d").map { PendingFavoriteOp("add", gh(it).url, "github", it, gh(it)) })
+        val repo = repo()
+        api.whileInFlight = { repo.onSignOut() }
+
+        repo.sync()
+
+        assertEquals(listOf("a/b"), api.puts.map { it.externalId })
+        assertEquals(emptyList(), settings.getPendingFavoriteOps())
+        assertEquals(emptyList(), settings.currentFavorites())
     }
 
     @Test
@@ -178,7 +236,7 @@ class FavoriteRepositoryTest {
         settings.setFavoritesMerged(true)
         settings.replaceFavorites(emptyList())
         api.seedServer(gh("a/b"), gh("c/d"))
-        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
 
         repo.requestSync()
         advanceUntilIdle()
@@ -190,7 +248,7 @@ class FavoriteRepositoryTest {
     fun requestSync_匿名时不动本地() = runTest {
         settings.setFavoritesMerged(true)
         settings.replaceFavorites(listOf(gh("x/y")))
-        val repo = FavoriteRepository(settings, api, loggedIn = { false }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val repo = FavoriteRepository(settings, api, loggedIn = { false }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
 
         repo.requestSync()
         advanceUntilIdle()
