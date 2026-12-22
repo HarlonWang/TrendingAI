@@ -184,7 +184,8 @@ check_alive() {
 
 echo "==> 启动并观察 10 秒"
 adb -s "$serial" logcat -c
-adb -s "$serial" shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+# --pct-syskeys 0：没有物理按键的模拟器上，monkey 不带它会直接报错退出，App 根本没启动
+adb -s "$serial" shell monkey --pct-syskeys 0 -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 10
 # 16 KB 页面设备上，未按 16 KB 对齐的 .so 会让系统弹「App 兼容性」提示。A5 已经静态拦过，
 # 这里再出现说明两边判据不一致，按 FAIL 处理而不是点掉继续（按系统对话框的按钮 id 识别，与界面语言无关）
