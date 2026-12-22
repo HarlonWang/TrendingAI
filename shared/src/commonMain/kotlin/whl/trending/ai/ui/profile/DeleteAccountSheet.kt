@@ -86,7 +86,7 @@ fun DeleteAccountSheet(
     var cooldown by remember { mutableStateOf(0) }
     val errorText = authErrorText()
     // 早期的 GitHub 账号没存邮箱，验证码无处可发；用 GitHub 重新登录一次会补上
-    val email = user.email
+    val email = user.email?.takeIf { it.isNotBlank() }
 
     LaunchedEffect(cooldown) {
         if (cooldown > 0) {
