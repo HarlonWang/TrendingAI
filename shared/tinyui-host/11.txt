@@ -1,0 +1,15 @@
+hostVersion 11
+tinyui 0.15.0-alpha05
+
+components
+
+capabilities
+  session.signIn
+  trendingai.store.plans
+  trendingai.store.purchase
+  trendingai.store.restore
+
+channels
+  app
+
+routes

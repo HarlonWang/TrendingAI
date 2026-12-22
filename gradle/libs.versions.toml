@@ -40,7 +40,7 @@ chatbase-kmp = "0.1.6"
 # 设置 UI 基元（后续外观 / 关于 / 更新说明）所在的库，同一套双轨与同一条纪律
 appsettings-kmp = "0.2.1"
 # 库与 Gradle 插件 app.tinyui 同号；本地联调走 local.properties 的 tinyui.dir（composite build），CI 与发版解析这里的 Maven 版本
-tinyui = "0.14.1-alpha04"
+tinyui = "0.15.0-alpha05"
 # Google Play 结算经 RevenueCat，只由 androidApp 的 play flavor 依赖（不进 shared，见 core/billing/StoreBilling.kt）
 revenuecat = "10.28.1"
 # App Store 结算用的 KMP 版 RevenueCat，只进 shared 的 iosMain（Android 各渠道不得带入，理由同上）
