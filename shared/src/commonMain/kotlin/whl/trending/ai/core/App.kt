@@ -41,6 +41,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import whl.trending.ai.auth.AuthState
 import whl.trending.ai.auth.globalAuthManager
+import whl.trending.ai.auth.hasSession
+import whl.trending.ai.core.platform.isIosPlatform
+import whl.trending.ai.ui.consent.AiDataConsentScreen
 import whl.trending.ai.data.repository.UserRepository
 import whl.trending.ai.data.repository.globalFavoriteRepository
 import androidx.compose.ui.Modifier
@@ -80,7 +83,6 @@ import whl.trending.ai.core.Constants
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.SettingKey
 import whl.trending.ai.core.analytics.track
-import whl.trending.ai.core.platform.isIosPlatform
 import whl.trending.ai.update.globalUpdateChecker
 import trendingai.shared.generated.resources.privacy_policy
 import androidx.compose.runtime.mutableStateOf
@@ -152,10 +154,9 @@ fun App() {
     val authState by globalAuthManager.authState.collectAsState()
     val userRepository = remember { UserRepository() }
     LaunchedEffect(authState) {
-        if (authState is AuthState.LoggedIn) {
-            globalFavoriteRepository.requestSync()
-            userRepository.syncMe()
-        }
+        if (authState is AuthState.LoggedIn) globalFavoriteRepository.requestSync()
+        // 游客账号也要同步：它可能在商店买了 Pro
+        if (authState.hasSession) userRepository.syncMe()
     }
 
     // 预热聊天模型目录，让选择器 chip 首次进 chat 前就绪。挂根部而非 HomeScreen：默认首页为
@@ -186,7 +187,6 @@ fun App() {
 
     // 设置层的全部配置在这里：主题、系统栏、更新说明、关于页数据，事件映射到本 App 的埋点词汇
     val privacyTitle = stringResource(Res.string.privacy_policy)
-    val isIos = isIosPlatform()
     // 强更门亮着时更新说明弹窗要让路：弹窗由库在根上承载、在门外，靠这个状态压住。
     // 初值同步按缓存的 min_version 算，与 ForceUpdateGate 的首帧判定一致，不留「先弹再被压住」的窗口
     var forceUpdateBlocked by remember {
@@ -204,11 +204,11 @@ fun App() {
             changelog = Constants.CHANGELOG_URL
             website = Constants.OFFICIAL_WEBSITE_URL
             privacy = Constants.PRIVACY_POLICY_URL
-            // 检查更新：apk 渠道点按自建检查，iOS 跳官网；play/fdroid 渠道由商店接管，不显示
-            if (globalUpdateChecker.isEnabled || isIos) {
-                checkUpdates(status = { trendingUpdateStatus(isIos) }) {
+            // 检查更新：只有 apk 渠道自建检查；play / fdroid / App Store 由商店接管，不显示
+            if (globalUpdateChecker.isEnabled) {
+                checkUpdates(status = { trendingUpdateStatus() }) {
                     track(AppEvent.SettingsItemClicked(SettingKey.CHECK_UPDATE))
-                    if (isIos) openExternalUrl(Constants.OFFICIAL_WEBSITE_URL, "") else globalUpdateChecker.manualCheck()
+                    globalUpdateChecker.manualCheck()
                 }
             }
             onLinkClick = { link ->
@@ -437,7 +437,14 @@ fun App() {
                             }
 
                             is Chat -> NavEntry(key) {
-                                ChatScreen(
+                                val consented by globalSettingsManager.aiDataConsented
+                                    .collectAsState(globalSettingsManager.currentAiDataConsented())
+                                if (isIosPlatform() && !consented) {
+                                    AiDataConsentScreen(
+                                        onAgree = { globalSettingsManager.acceptAiDataConsent() },
+                                        onBack = { backStack.safePop() },
+                                    )
+                                } else ChatScreen(
                                     onBack = { backStack.safePop() },
                                     suggestions = listOf(
                                         ChatSuggestion(

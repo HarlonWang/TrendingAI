@@ -1,0 +1,147 @@
+package whl.trending.ai.auth
+
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import wang.harlon.loginbase.AuthClient
+import wang.harlon.loginbase.InMemoryTokenStore
+import wang.harlon.loginbase.TokenPair
+import whl.trending.ai.chat.countsAsLoggedIn
+import whl.trending.ai.core.billing.StoreBilling
+import whl.trending.ai.core.billing.StoreBillingHolder
+import whl.trending.ai.core.billing.StorePlan
+import whl.trending.ai.core.billing.StorePurchaseResult
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class FakeLocalAccount(guest: Boolean = false, private val mayOwnPurchase: Boolean = false) : LocalAccount {
+    override val isGuest = MutableStateFlow(guest)
+    var profileCleared = 0
+    override fun currentIsGuest() = isGuest.value
+    override fun setGuest(value: Boolean) { isGuest.value = value }
+    override fun clearProfile() { profileCleared++ }
+    override fun mayOwnStorePurchase() = mayOwnPurchase
+}
+
+/** 未登录购买用的游客会话：有会话但界面按未登录；登录后不再是游客。 */
+class GuestSessionTest {
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val requests = mutableListOf<String>()
+
+    @AfterTest
+    fun tearDown() {
+        scope.cancel()
+        StoreBillingHolder.instance = null
+        StoreBillingHolder.purchasedThisSession = false
+    }
+
+    private fun manager(
+        tokens: TokenPair? = null,
+        account: LocalAccount = FakeLocalAccount(),
+        guestStatus: HttpStatusCode = HttpStatusCode.OK,
+    ): LoginbaseAuthManager {
+        val client = AuthClient("https://x/auth", InMemoryTokenStore(tokens)) {
+            httpEngine = MockEngine { request ->
+                requests += request.url.encodedPath
+                val body = if (guestStatus == HttpStatusCode.OK) {
+                    """{"accessToken":"g0","refreshToken":"gr0","isNewUser":true}"""
+                } else {
+                    """{"error":"rate_limited"}"""
+                }
+                respond(body, guestStatus, headersOf(HttpHeaders.ContentType, "application/json"))
+            }
+        }
+        return LoginbaseAuthManager(client, scope, account) {}
+    }
+
+    @Test
+    fun `没有会话时建游客——状态是 Guest 而非已登录`() = runTest {
+        val account = FakeLocalAccount()
+        val manager = manager(account = account)
+
+        assertTrue(manager.ensureSession())
+
+        assertEquals(AuthState.Guest, manager.authState.first { it.hasSession })
+        assertEquals(listOf("/auth/guest"), requests.toList())
+        assertEquals("g0", manager.getAccessToken())
+        // 上一个会话被动失效时留下的档案必须清掉
+        assertEquals(1, account.profileCleared)
+    }
+
+    @Test
+    fun `已登录或已是游客都不再建`() = runTest {
+        val loggedIn = manager(tokens = TokenPair("a0", "r0"))
+        assertTrue(loggedIn.ensureSession())
+        assertEquals(AuthState.LoggedIn, loggedIn.authState.value)
+
+        val guest = manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true))
+        assertTrue(guest.ensureSession())
+        assertEquals(AuthState.Guest, guest.authState.value)
+
+        assertEquals(emptyList(), requests.toList())
+    }
+
+    @Test
+    fun `建不出来时返回 false 且不留游客标记`() = runTest {
+        val account = FakeLocalAccount()
+        val manager = manager(account = account, guestStatus = HttpStatusCode.TooManyRequests)
+
+        assertFalse(manager.ensureSession())
+
+        assertFalse(account.currentIsGuest())
+        assertEquals(AuthState.LoggedOut, manager.authState.value)
+    }
+
+    @Test
+    fun `游客登录后变成已登录——在途的游客响应作废`() = runTest {
+        val account = FakeLocalAccount(guest = true)
+        val manager = manager(tokens = TokenPair("g0", "gr0"), account = account)
+        assertEquals(AuthState.Guest, manager.authState.value)
+        val epoch = StoreBillingHolder.sessionEpoch
+
+        manager.onSignedIn()
+
+        assertEquals(AuthState.LoggedIn, manager.authState.value)
+        assertTrue(StoreBillingHolder.sessionEpoch > epoch)
+    }
+
+    @Test
+    fun `没买过东西的游客登录——不碰商店恢复`() = runTest {
+        val billing = FakeBilling()
+        StoreBillingHolder.instance = billing
+        manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true)).onSignedIn()
+        assertEquals(0, billing.restores)
+    }
+
+    @Test
+    fun `chat 的已登录——游客只有付费后才算`() {
+        assertTrue(AuthState.LoggedIn.countsAsLoggedIn { false })
+        assertTrue(AuthState.Guest.countsAsLoggedIn { true })
+        assertFalse(AuthState.Guest.countsAsLoggedIn { false })
+        // 会话失效后本地可能残留 isPro=true，不能据此当已登录
+        assertFalse(AuthState.LoggedOut.countsAsLoggedIn { true })
+    }
+
+    private class FakeBilling : StoreBilling {
+        var restores = 0
+        override val store = "app_store"
+        override val manageUrl = ""
+        override val currentUserId: String? = "u-guest"
+        override fun identify(userId: String, installId: String) = Unit
+        override fun reset() = Unit
+        override suspend fun loadPlans(): List<StorePlan>? = null
+        override suspend fun purchase(plan: String) = StorePurchaseResult.FAILED
+        override suspend fun restore(): Boolean? { restores++; return true }
+    }
+}

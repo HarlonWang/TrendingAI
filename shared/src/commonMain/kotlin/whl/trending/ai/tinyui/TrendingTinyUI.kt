@@ -124,6 +124,8 @@ object TrendingTinyUI {
             val monthly = plans?.get("monthly")
             buildJsonObject {
                 put("store", store?.store)
+                // 页面的 session 只有「登录与否」，游客在那里是未登录；不说这一声，页面不会去查游客名下的 Pro
+                put("guest", globalAuthManager.authState.value is AuthState.Guest)
                 if (annual != null && monthly != null) {
                     putJsonObject("annual") { put("formatted", annual.price) }
                     putJsonObject("monthly") { put("formatted", monthly.price) }
@@ -135,22 +137,32 @@ object TrendingTinyUI {
         }
         register(STORE_PURCHASE) { argsJson, _ ->
             val plan = Json.parseToJsonElement(argsJson).jsonObject["plan"]?.jsonPrimitive?.content
-            val result = billing()?.takeIf { plan == "annual" || plan == "monthly" }?.purchase(plan!!)
+            val result = billing()?.takeIf { plan == "annual" || plan == "monthly" }?.let {
+                if (ensureStoreIdentity()) it.purchase(plan!!) else StorePurchaseResult.FAILED
+            }
             if (result == StorePurchaseResult.SUCCESS) syncEntitlement()
             buildJsonObject { put("result", (result ?: StorePurchaseResult.FAILED).wire) }.toString()
         }
         register(STORE_RESTORE) { _, _ ->
-            val restored = billing()?.restore()
+            val restored = billing()?.let { if (ensureStoreIdentity()) it.restore() else null }
             if (restored == true) syncEntitlement()
             buildJsonObject { put("restored", restored) }.toString()
         }
     }
 
     /**
+     * 商店购买与恢复不要求登录（App Store 5.1.1(v)）：没有会话就静默建一个游客账号。购买身份必须是 user_id，
+     * 所以每次都先 syncMe 对齐到当前会话，不能凭「之前同步过」跳过。
+     */
+    private suspend fun ensureStoreIdentity(): Boolean =
+        globalAuthManager.ensureSession() && UserRepository().syncMe() != null
+
+    /**
      * 商店购买 / 恢复成功后把权益同步到原生侧：订阅页自己查 `/api/me` 只更新页面，原生的 isPro 缓存不动的话，
      * 返回「我的」页仍是免费版，要到下次启动才变。权益等 webhook 落库，按收银台对账的同一节奏重查；不弹提示（页面已切成 Pro）。
      */
     private fun syncEntitlement() {
+        StoreBillingHolder.purchasedThisSession = true
         scope.launch {
             val users = UserRepository()
             ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }

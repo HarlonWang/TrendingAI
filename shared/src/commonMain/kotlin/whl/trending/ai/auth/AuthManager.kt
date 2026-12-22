@@ -15,7 +15,17 @@ sealed interface AuthState {
     data object Unknown : AuthState
     data object LoggedOut : AuthState
     data object LoggedIn : AuthState
+
+    /**
+     * 游客账号：有会话，但邮箱与 GitHub 都还没有。未登录用户在商店购买或恢复购买时静默建的（App Store 5.1.1(v)：内购前注册必须可选）。
+     * **界面上按未登录对待**（显示登录入口、不出登出与注销），所以判断「已登录」的地方照旧只认 [LoggedIn]；
+     * 但请求照常带 token、Pro 也照常同步，要问「有没有会话」用 [hasSession]。
+     */
+    data object Guest : AuthState
 }
+
+/** 有会话可用（登录账号或游客账号）：能带 token 请求、要同步 Pro。 */
+val AuthState.hasSession: Boolean get() = this is AuthState.LoggedIn || this is AuthState.Guest
 
 /**
  * 登录失败的粗粒度归因，喂 [SignInHintHost] 的提示弹窗。
@@ -66,6 +76,12 @@ interface AuthManager {
     fun signIn(source: String)
 
     fun signOut()
+
+    /**
+     * 确保有会话：已有就直接返回，没有就静默建游客账号。只给商店购买 / 恢复购买用，别的地方不该凭空建账号。
+     * 返回 false 表示建不出来（断网、限流、本构建不支持）。
+     */
+    suspend fun ensureSession(): Boolean = false
 
     /**
      * 当前 access token，无会话返回 null。**业务代码不该调它**——鉴权由

@@ -55,6 +55,7 @@ private class PlayStoreBilling(private val app: Application) : StoreBilling, App
     /** 应当对齐到的购买身份（userId 与 installId）；null 表示未登录，回到匿名。 */
     @Volatile
     private var target: Pair<String, String>? = null
+    override val currentUserId: String? get() = target?.first
     private var packages: Map<String, Package> = emptyMap()
 
     /** 下单要拿 Activity 起 Play 的购买弹层；只留弱引用，跟着前台 Activity 走。 */

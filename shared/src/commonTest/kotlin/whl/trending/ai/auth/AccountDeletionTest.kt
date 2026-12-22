@@ -58,7 +58,7 @@ class AccountDeletionTest {
             }
         }
         client.restore()
-        return LoginbaseAuthManager(client, scope) { log += "clear local" }.also { setAnalyticsUser("u-1") }
+        return LoginbaseAuthManager(client, scope, FakeLocalAccount()) { log += "clear local" }.also { setAnalyticsUser("u-1") }
     }
 
     @Test

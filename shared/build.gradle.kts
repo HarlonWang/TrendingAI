@@ -87,6 +87,8 @@ kotlin {
             // GitHub 授权的 iOS 承载（ASWebAuthenticationSession）。Android 侧那个同名 artifact
             // 因 manifest 合并只能由 androidApp 依赖，iOS 没有 manifest，直接在这里接
             implementation(libs.loginbase.kmp.browser)
+            // App Store 结算。只能放 iosMain：进了 commonMain 会把 Play 结算库带进 F-Droid 包
+            implementation(libs.revenuecat.kmp.core)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

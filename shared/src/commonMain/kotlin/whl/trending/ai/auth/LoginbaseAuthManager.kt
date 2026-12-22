@@ -1,6 +1,7 @@
 package whl.trending.ai.auth
 
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -8,7 +9,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import wang.harlon.eventbase.Eventbase
 import wang.harlon.loginbase.AuthClient
@@ -18,6 +23,7 @@ import wang.harlon.loginbase.ClientPlatform
 import wang.harlon.loginbase.RefreshOutcome
 import wang.harlon.loginbase.SignOutReason
 import wang.harlon.loginbase.TokenStore
+import whl.trending.ai.core.ProCheckout
 import whl.trending.ai.core.analytics.AccountDeletionStep
 import whl.trending.ai.core.analytics.ActionOutcome
 import whl.trending.ai.core.analytics.AppEvent
@@ -30,6 +36,7 @@ import whl.trending.ai.core.platform.getDeviceInfo
 import whl.trending.ai.core.platform.isIosPlatform
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.clearAuthTokenCache
+import whl.trending.ai.data.repository.UserRepository
 import whl.trending.ai.data.repository.globalFavoriteRepository
 
 /** 注销前等积压埋点发完的上限 */
@@ -45,11 +52,14 @@ private const val AUTH_BASE_URL = "https://api.trendingai.cn/auth"
 class LoginbaseAuthManager(
     val client: AuthClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val localAccount: LocalAccount = SettingsLocalAccount,
     /** 可注入只为单测：本地设置在单测环境初始化不了 */
     private val clearLocalUserState: () -> Unit = ::clearSignedInUserState,
 ) : AuthManager {
 
     override val isSupported: Boolean = true
+
+    private val guestMutex = Mutex()
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
@@ -57,10 +67,13 @@ class LoginbaseAuthManager(
     init {
         scope.launch {
             client.restore()
-            client.authState.collect { state ->
+            var handled: LoginbaseState? = null
+            combine(client.authState, localAccount.isGuest, ::Pair).collect { (state, isGuest) ->
                 // 挂在这里而不是只挂 signOut()：被动失效不走那条路，落盘的 user_id
                 // 不清会一直带在之后的匿名事件上
-                if (state is LoginbaseState.SignedOut) {
+                // 游客标记变化也会走到这里，同一次登出只收尾一次，否则「登录已过期」会重复弹
+                if (state is LoginbaseState.SignedOut && state !== handled) {
+                    localAccount.setGuest(false)
                     setAnalyticsUser(null)
                     // 主动登出与被动失效都经过这里：商店侧回到匿名身份
                     StoreBillingHolder.signedOut()
@@ -71,6 +84,7 @@ class LoginbaseAuthManager(
                         SignInFailureBus.emit(SignInFailureReason.SESSION_EXPIRED)
                     }
                 }
+                handled = state
                 _authState.value = when (state) {
                     // 原样透传：restore 之前「是否登录」还没有答案，当未登录会让登录用户在
                     // 那一小段里被按匿名对待（见 AuthState.Unknown）
@@ -78,7 +92,8 @@ class LoginbaseAuthManager(
                     is LoginbaseState.SignedOut -> AuthState.LoggedOut
                     // RefreshFailed 不是登出（库文档硬性要求）：多半只是弱网，当登出处理会把
                     // 漫游/地铁用户踢下线
-                    LoginbaseState.SignedIn, is LoginbaseState.RefreshFailed -> AuthState.LoggedIn
+                    LoginbaseState.SignedIn, is LoginbaseState.RefreshFailed ->
+                        if (isGuest) AuthState.Guest else AuthState.LoggedIn
                 }
             }
         }
@@ -87,6 +102,59 @@ class LoginbaseAuthManager(
     /** 请求登录：弹 App 内登录面板（邮箱输入 + GitHub 按钮同屏） */
     override fun signIn(source: String) {
         LoginSheetBus.request(source)
+    }
+
+    override suspend fun ensureSession(): Boolean = guestMutex.withLock {
+        // 恢复会话前不知道有没有登录，等它落定；不拿 accessToken() 判断，弱网下它为 null 但会话还在
+        if (client.authState.first { it != LoginbaseState.Unknown } !is LoginbaseState.SignedOut) return true
+        // 等上面的收集处理完这次「未登录」：它的收尾会清游客标记，晚于下面就把刚打的标记抹了
+        _authState.first { it == AuthState.LoggedOut }
+        // 被动失效的会话不清本地档案：留着的话，新建的游客会顶着上一个人的头像与 Pro
+        StoreBillingHolder.invalidateSession()
+        localAccount.clearProfile()
+        // 先标记再建：反过来会先闪一下「已登录」
+        localAccount.setGuest(true)
+        try {
+            client.signInAsGuest()
+            // 插件可能缓存着「没有 token」，不清的话下一个请求要先吃一次 401
+            clearAuthTokenCache()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            true // 等待期间用户自己登录了
+        } catch (e: Exception) {
+            false
+        } finally {
+            if (client.authState.value is LoginbaseState.SignedOut) localAccount.setGuest(false)
+        }
+    }
+
+    /**
+     * 登录成功（邮箱或 GitHub）后调用，此前不是游客则什么都不做。
+     *
+     * 邮箱没人用时服务端把它绑到当前游客账号，user_id 不变、订阅原地不动；否则是切到了另一个账号，
+     * 订阅还挂在原游客名下，要靠恢复购买让 RevenueCat 把它转过来（服务端收 TRANSFER 挪行）。
+     */
+    fun onSignedIn() {
+        if (!localAccount.currentIsGuest()) return
+        val billing = StoreBillingHolder.instance
+        val guestUserId = billing?.currentUserId
+        val mayOwnPurchase = localAccount.mayOwnStorePurchase()
+        // 没经过登出就换了会话：在途的游客响应要作废，插件里缓存的游客 token 也要清（服务端不吊销旧会话，它仍然有效）
+        StoreBillingHolder.invalidateSession()
+        clearAuthTokenCache()
+        localAccount.setGuest(false)
+        if (billing == null || !mayOwnPurchase) return
+        scope.launch {
+            val users = UserRepository()
+            val me = users.syncMe() ?: return@launch
+            // 进程刚起、还没对齐过时拿不到游客的 user_id，退回按「Pro 掉了」判断
+            val switched = guestUserId?.let { it != me.userId } ?: !globalSettingsManager.currentIsPro()
+            if (switched && billing.restore() == true) {
+                ProCheckout.reconcile { users.syncMe() != null && globalSettingsManager.currentIsPro() }
+            }
+        }
     }
 
     override fun signOut() {

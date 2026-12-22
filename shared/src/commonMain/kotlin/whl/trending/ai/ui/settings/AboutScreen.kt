@@ -39,6 +39,7 @@ import wang.harlon.appsettings.AboutScreen
 import wang.harlon.appsettings.about.UpdateStatus
 import whl.trending.ai.core.ProSponsor
 import whl.trending.ai.core.billing.StoreBillingHolder
+import whl.trending.ai.core.platform.isIosPlatform
 import whl.trending.ai.data.local.TINYUI_CHANNEL_PRODUCTION
 import whl.trending.ai.data.local.TINYUI_CHANNEL_STAGING
 import whl.trending.ai.data.local.globalSettingsManager
@@ -56,7 +57,8 @@ fun TrendingAboutScreen(onBack: () -> Unit) {
     var showDonateDialog by remember { mutableStateOf(false) }
     var versionTaps by remember { mutableIntStateOf(0) }
     val tinyUIChannel by globalSettingsManager.tinyUIChannel.collectAsState(globalSettingsManager.currentTinyUIChannel())
-    val showTinyUIChannel = versionTaps >= 7 || tinyUIChannel != TinyUIBuild.CHANNEL
+    // iOS 不给开关：App Store 审核不允许隐藏功能（2.3.1）
+    val showTinyUIChannel = !isIosPlatform() && (versionTaps >= 7 || tinyUIChannel != TinyUIBuild.CHANNEL)
 
     if (showDonateDialog) {
         DonateDialog(onDismiss = { showDonateDialog = false })
@@ -91,12 +93,11 @@ fun TrendingAboutScreen(onBack: () -> Unit) {
 
 /** 「检查更新」行的显示状态：iOS 只是跳官网，没有状态可显示。 */
 @Composable
-fun trendingUpdateStatus(isIos: Boolean): UpdateStatus {
+fun trendingUpdateStatus(): UpdateStatus {
     val isChecking by globalUpdateChecker.isChecking.collectAsState()
     val isUpToDate by globalUpdateChecker.isUpToDate.collectAsState()
     val isCheckFailed by globalUpdateChecker.isCheckFailed.collectAsState()
     return when {
-        isIos -> UpdateStatus.Idle
         isChecking -> UpdateStatus.Checking
         isUpToDate -> UpdateStatus.UpToDate
         isCheckFailed -> UpdateStatus.Failed

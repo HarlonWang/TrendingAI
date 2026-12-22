@@ -2,6 +2,7 @@ package whl.trending.ai.auth
 
 import wang.harlon.eventbase.Eventbase
 import wang.harlon.loginbase.AuthClient
+import whl.trending.ai.core.platform.isIosPlatform
 
 enum class OAuthMode { SIGN_IN, LINK }
 
@@ -11,7 +12,7 @@ enum class OAuthMode { SIGN_IN, LINK }
  * 浏览器环节归 loginbase-kmp-browser（Android-only），**只由 androidApp 依赖并在
  * MainActivity 注入**——shared 不碰它：它的 manifest（含 placeholder）会合并进
  * 所有依赖方模块的单测 manifest，直接依赖会让 shared/chat 的 test 任务构建失败。
- * iOS 尚未注入，入口按 [isGithubOAuthSupported] 隐藏。
+ * iOS 由 LoginbaseAuth.ios.kt 注入，只用于登录后绑定（见 [isGithubSignInOffered]）。
  */
 var globalOAuthLauncher: ((AuthClient, OAuthMode, clientFlowId: String?) -> Boolean)? = null
 
@@ -20,6 +21,12 @@ var globalOAuthLauncher: ((AuthClient, OAuthMode, clientFlowId: String?) -> Bool
  * 还会往登录漏斗里灌只有 started、终态恒为 launch_failed 的假分母。
  */
 val isGithubOAuthSupported: Boolean get() = globalOAuthLauncher != null
+
+/**
+ * 登录面板是否提供 GitHub 登录。iOS 不提供：App Store 审核指南 4.8 要求有第三方登录就得同时给一个
+ * 可隐藏邮箱的等效选项（如 Sign in with Apple）。登录后绑定 GitHub 不受限，仍看 [isGithubOAuthSupported]。
+ */
+val isGithubSignInOffered: Boolean get() = isGithubOAuthSupported && !isIosPlatform()
 
 /**
  * OAuth 回跳结果的**重复消费闸**。

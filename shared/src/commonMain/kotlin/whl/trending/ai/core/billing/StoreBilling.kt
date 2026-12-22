@@ -34,6 +34,9 @@ interface StoreBilling {
      */
     fun identify(userId: String, installId: String)
 
+    /** 最近一次 [identify] 的 userId，未登录为 null。只用来比对账号有没有换，不代表它仍是当前会话。 */
+    val currentUserId: String?
+
     /** 退出登录 / 会话失效：回到匿名身份，避免下一个登录的人继承上一个人的购买归属。 */
     fun reset()
 
@@ -56,6 +59,10 @@ object StoreBillingHolder {
     var sessionEpoch: Int = 0
         private set
 
+    /** 本会话在商店买过或恢复成功过。权益要等 webhook，期间 isPro 还是 false，登录切换账号时靠它判断要不要把订阅带过去。 */
+    @Volatile
+    var purchasedThisSession: Boolean = false
+
     /**
      * 作废在途请求。清本地用户数据时必须同步调用：[signedOut] 由会话状态的收集协程触发，
      * 晚于清理，中间回来的旧响应会把刚清掉的数据写回去。
@@ -67,6 +74,7 @@ object StoreBillingHolder {
     /** 退出登录 / 会话失效（非商店构建只推进 [sessionEpoch]）。 */
     fun signedOut() {
         sessionEpoch++
+        purchasedThisSession = false
         instance?.reset()
     }
 }

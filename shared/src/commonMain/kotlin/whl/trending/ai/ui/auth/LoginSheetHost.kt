@@ -52,7 +52,7 @@ import whl.trending.ai.auth.GithubAuthResult
 import whl.trending.ai.auth.LoginSheetBus
 import whl.trending.ai.auth.LoginbaseAuthManager
 import whl.trending.ai.auth.globalAuthManager
-import whl.trending.ai.auth.isGithubOAuthSupported
+import whl.trending.ai.auth.isGithubSignInOffered
 import whl.trending.ai.auth.launchGithubSignIn
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.AuthAction
@@ -111,7 +111,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(0) }
     // 进程级注入，启动即定，不会在面板存活期间变化
-    val githubEnabled = remember { isGithubOAuthSupported }
+    val githubEnabled = remember { isGithubSignInOffered }
 
     val genericError = stringResource(Res.string.login_generic_error)
     val describe = authErrorText()
@@ -188,6 +188,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
         scope.launch {
             runCatching { client.verifyCode(email.trim(), code) }
                 .onSuccess {
+                    manager.onSignedIn()
                     track(
                         AppEvent.AuthFinished(
                             AuthAction.SIGN_IN,
