@@ -3,6 +3,7 @@ package whl.trending.ai.data.repository
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.ObservableSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -65,7 +66,7 @@ class FavoriteRepositoryTest {
     private lateinit var api: FakeApi
 
     private fun repo(loggedIn: Boolean = true) =
-        FavoriteRepository(settings, api, loggedIn = { loggedIn })
+        FavoriteRepository(settings, api, loggedIn = { loggedIn }, writeDispatcher = Dispatchers.Unconfined)
 
     private fun gh(name: String, ext: String = name) = FavoriteItem(
         url = "https://github.com/$name",
@@ -197,7 +198,7 @@ class FavoriteRepositoryTest {
         settings.setFavoritesMerged(true)
         settings.replaceFavorites(emptyList())
         api.seedServer(gh("a/b"), gh("c/d"))
-        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
 
         repo.requestSync()
         advanceUntilIdle()
@@ -209,7 +210,7 @@ class FavoriteRepositoryTest {
     fun requestSync_匿名时不动本地() = runTest {
         settings.setFavoritesMerged(true)
         settings.replaceFavorites(listOf(gh("x/y")))
-        val repo = FavoriteRepository(settings, api, loggedIn = { false }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val repo = FavoriteRepository(settings, api, loggedIn = { false }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
 
         repo.requestSync()
         advanceUntilIdle()

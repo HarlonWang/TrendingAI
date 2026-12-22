@@ -1,5 +1,8 @@
 package whl.trending.ai.data.repository
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.setAnalyticsUser
 import whl.trending.ai.core.billing.StoreBillingHolder
@@ -18,6 +21,8 @@ open class UserRepository(
     private val api: TrendingApi = TrendingApi(),
     /** 惰性取：单测里全局设置初始化不了 */
     private val settings: () -> SettingsManager = { globalSettingsManager },
+    /** 登出清理在主线程跑；「核对会话 + 写入」也放到主线程，两者就不会穿插 */
+    private val writeDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
 
     // 真正的测试注入点：只覆写下面的 fetchMe 不影响 syncMe——syncMe 直接调这里，会打真网络
@@ -37,23 +42,27 @@ open class UserRepository(
         try {
             val epoch = StoreBillingHolder.sessionEpoch
             val me = fetchMeResponse(fresh)
-            // 请求期间登出或注销过：响应属于上一个会话，落盘会把刚清掉的资料和账号标识写回来，
-            // 购买身份也会记到上一个人名下
-            if (StoreBillingHolder.sessionEpoch != epoch) return null
-            val settings = settings()
-            settings.setUserAvatarUrl(me.user.avatarUrl)
-            settings.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
-            settings.setUserEmail(me.user.email)
-            settings.setIsPro(me.pro)
-            // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
-            setAnalyticsUser(me.user.userId)
-            // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）；对齐失败不影响本次同步的结果
-            runCatching { StoreBillingHolder.instance?.identify(me.user.userId, settings.getOrCreateInstallId()) }
-            me.user
+            withContext(writeDispatcher) { cacheMe(me, epoch) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
+
+    private fun cacheMe(me: MeResponse, epoch: Int): MeUser? {
+        // 请求期间登出或注销过：响应属于上一个会话，落盘会把刚清掉的资料和账号标识写回来，
+        // 购买身份也会记到上一个人名下
+        if (StoreBillingHolder.sessionEpoch != epoch) return null
+        val settings = settings()
+        settings.setUserAvatarUrl(me.user.avatarUrl)
+        settings.setGithubIdentity(me.user.githubLogin, me.user.githubUserId)
+        settings.setUserEmail(me.user.email)
+        settings.setIsPro(me.pro)
+        // 埋点关联账号：此后事件带 user_id，服务端据此建 install↔identity 映射
+        setAnalyticsUser(me.user.userId)
+        // 商店结算的购买身份对齐到登录用户（非商店构建为 null，无事发生）；对齐失败不影响本次同步的结果
+        runCatching { StoreBillingHolder.instance?.identify(me.user.userId, settings.getOrCreateInstallId()) }
+        return me.user
+    }
 
     /**
      * 即时对账 Pro 权益：调 /api/pro/refresh 并刷新本地 isPro 缓存。失败静默返回 null。
@@ -63,7 +72,9 @@ open class UserRepository(
         return try {
             val epoch = StoreBillingHolder.sessionEpoch
             val result = api.refreshPro()
-            if (StoreBillingHolder.sessionEpoch == epoch) settings().setIsPro(result.pro)
+            withContext(writeDispatcher) {
+                if (StoreBillingHolder.sessionEpoch == epoch) settings().setIsPro(result.pro)
+            }
             result
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

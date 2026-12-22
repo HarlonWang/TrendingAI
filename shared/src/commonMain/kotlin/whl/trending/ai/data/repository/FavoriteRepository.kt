@@ -1,11 +1,13 @@
 package whl.trending.ai.data.repository
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import whl.trending.ai.auth.AuthState
 import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.data.local.SettingsManager
@@ -29,6 +31,8 @@ class FavoriteRepository(
      */
     private val loggedIn: () -> Boolean = { globalAuthManager.authState.value is AuthState.LoggedIn },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** 登出清理在主线程跑；「核对会话 + 写入」也放到主线程，两者就不会穿插 */
+    private val writeDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
     // 序列化所有网络同步，避免 flush 与全量覆盖交错导致缓存被旧快照回冲
     private val mutex = Mutex()
@@ -72,17 +76,19 @@ class FavoriteRepository(
                     if (local.isNotEmpty() && !api.batchPutFavorites(local)) {
                         return@runCatching // batch 失败：不置 merged、不覆盖本地，下次重试
                     }
-                    if (session != started) return@runCatching
-                    settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
-                    settings.setFavoritesMerged(true)
+                    val current = writeIfCurrent(started) {
+                        settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
+                        settings.setFavoritesMerged(true)
+                    }
+                    if (!current) return@runCatching
                 } else {
                     flushPending()
                 }
                 // 全量拉取覆盖本地；叠加在途/未 flush 成功的 pending，避免刚发生的本地改动被旧快照冲掉
                 val server = api.fetchFavorites()
-                if (session != started) return@runCatching
-                val merged = applyPending(server, settings.getPendingFavoriteOps())
-                settings.replaceFavorites(merged)
+                writeIfCurrent(started) {
+                    settings.replaceFavorites(applyPending(server, settings.getPendingFavoriteOps()))
+                }
             }
         }
     }
@@ -116,11 +122,15 @@ class FavoriteRepository(
      */
     private suspend fun pushOp(started: Int, op: PendingFavoriteOp) {
         mutex.withLock {
-            if (session != started) return
-            enqueueLocked(op)
+            if (!writeIfCurrent(started) { enqueueLocked(op) }) return
             // 匿名/无会话：留队列，下次 sync 再推
             if (loggedIn()) runCatching { flushPending() }
         }
+    }
+
+    /** 会话没变才写入；返回是否写了。 */
+    private suspend fun writeIfCurrent(started: Int, write: () -> Unit): Boolean = withContext(writeDispatcher) {
+        (session == started).also { if (it) write() }
     }
 
     /** 必须在 [mutex] 内调用。同一 (op,url) 去重合并：保留最新一条，避免同键 op 堆积。 */

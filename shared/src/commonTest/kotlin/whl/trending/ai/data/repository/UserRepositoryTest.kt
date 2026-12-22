@@ -2,6 +2,7 @@ package whl.trending.ai.data.repository
 
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.ObservableSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import whl.trending.ai.core.billing.StoreBillingHolder
@@ -16,7 +17,7 @@ import kotlin.test.assertNull
 class UserRepositoryTest {
     private val settings = SettingsManager(MapSettings() as ObservableSettings)
 
-    private fun repo(whileInFlight: () -> Unit = {}) = object : UserRepository(settings = { settings }) {
+    private fun repo(whileInFlight: () -> Unit = {}) = object : UserRepository(settings = { settings }, writeDispatcher = Dispatchers.Unconfined) {
         override suspend fun fetchMeResponse(fresh: Boolean): MeResponse {
             whileInFlight()
             return MeResponse(user = MeUser(userId = "u-1", avatarUrl = "https://x/a.png"), pro = true)
