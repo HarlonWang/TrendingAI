@@ -66,9 +66,10 @@ class FavoriteRepository(
      * 内部吞掉网络异常：失败保留本地态，下次再试。
      */
     suspend fun sync() {
+        // 在排队等锁之前取：等锁期间登出过的同步，同样属于上一个会话
+        val started = session
         if (!loggedIn()) return
         mutex.withLock {
-            val started = session
             runCatching {
                 if (!settings.favoritesMerged()) {
                     // 首次登录合并：全部本地收藏（含匿名期 + 存量，externalId 回填）batch 上云
@@ -82,7 +83,7 @@ class FavoriteRepository(
                     }
                     if (!current) return@runCatching
                 } else {
-                    flushPending()
+                    flushPending(started)
                 }
                 // 全量拉取覆盖本地；叠加在途/未 flush 成功的 pending，避免刚发生的本地改动被旧快照冲掉
                 val server = api.fetchFavorites()
@@ -124,7 +125,7 @@ class FavoriteRepository(
         mutex.withLock {
             if (!writeIfCurrent(started) { enqueueLocked(op) }) return
             // 匿名/无会话：留队列，下次 sync 再推
-            if (loggedIn()) runCatching { flushPending() }
+            if (loggedIn()) runCatching { flushPending(started) }
         }
     }
 
@@ -140,11 +141,13 @@ class FavoriteRepository(
     }
 
     /** 逐条推送队列；成功的移出队列，遇失败保留剩余（含当前）待下次重试。必须在 [mutex] 内调用。 */
-    private suspend fun flushPending() {
+    private suspend fun flushPending(started: Int) {
         val ops = settings.getPendingFavoriteOps()
         if (ops.isEmpty()) return
         val done = mutableListOf<PendingFavoriteOp>()
         for (op in ops) {
+            // 登出后别再发：换号登录的话，剩下的会记到新账号名下
+            if (session != started) return
             val ok = when (op.op) {
                 "add" -> op.item?.let { api.putFavorite(withResolvedId(it)) } ?: true
                 "delete" -> api.deleteFavorite(op.source, op.externalId)
@@ -153,7 +156,9 @@ class FavoriteRepository(
             if (ok) done += op else break
         }
         if (done.isNotEmpty()) {
-            settings.setPendingFavoriteOps(settings.getPendingFavoriteOps().filterNot { it in done })
+            writeIfCurrent(started) {
+                settings.setPendingFavoriteOps(settings.getPendingFavoriteOps().filterNot { it in done })
+            }
         }
     }
 

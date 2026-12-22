@@ -3,7 +3,9 @@ package whl.trending.ai.data.repository
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.ObservableSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -42,6 +44,7 @@ private class FakeApi : TrendingApi() {
 
     override suspend fun putFavorite(item: FavoriteItem): Boolean {
         puts += item
+        whileInFlight()
         server[key(item.source, item.externalId)] = item
         return true
     }
@@ -120,6 +123,38 @@ class FavoriteRepositoryTest {
             assertEquals(emptyList(), settings.currentFavorites(), "merged=$merged")
             assertFalse(settings.favoritesMerged(), "merged=$merged")
         }
+    }
+
+    @Test
+    fun 排队等锁时登出_轮到后不写回本地() = runTest {
+        settings.setFavoritesMerged(true)
+        api.seedServer(gh("a/b"))
+        val repo = repo()
+        // 第一个同步持锁期间：第二个同步排队，随后登出
+        api.whileInFlight = {
+            api.whileInFlight = {}
+            launch(start = CoroutineStart.UNDISPATCHED) { repo.sync() }
+            repo.onSignOut()
+        }
+
+        repo.sync()
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), settings.currentFavorites())
+    }
+
+    @Test
+    fun 逐条推送时登出_剩余操作不再发送也不写回队列() = runTest {
+        settings.setFavoritesMerged(true)
+        settings.setPendingFavoriteOps(listOf("a/b", "c/d").map { PendingFavoriteOp("add", gh(it).url, "github", it, gh(it)) })
+        val repo = repo()
+        api.whileInFlight = { repo.onSignOut() }
+
+        repo.sync()
+
+        assertEquals(listOf("a/b"), api.puts.map { it.externalId })
+        assertEquals(emptyList(), settings.getPendingFavoriteOps())
+        assertEquals(emptyList(), settings.currentFavorites())
     }
 
     @Test
