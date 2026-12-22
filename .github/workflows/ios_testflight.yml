@@ -5,8 +5,10 @@
 #   - 仓库 secrets：ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8（App Store Connect API 密钥，签名证书由 Xcode 云签名现取）
 #   - 当前 tinyui.hostVersion 的页面包已发到所选通道
 #
-# 同一个版本号可以反复传：构建号带 run_number，不会重复。
+# 同一个版本号可以反复传：构建号是「运行序号.重跑次数」，每次都不同且递增。
 name: iOS TestFlight
+# 包里用的哪个通道在 App Store Connect 看不出来，记在运行标题上，提审挑包时对照
+run-name: iOS TestFlight ${{ inputs.version_name }} (${{ github.run_number }}.${{ github.run_attempt }}) · ${{ inputs.tinyui_channel }}
 
 on:
   workflow_dispatch:
@@ -22,6 +24,11 @@ on:
 
 permissions:
   contents: read
+
+# 同版本的构建号必须递增着到，两次并行时后跑的可能先传完，先跑的就会被拒
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
 
 jobs:
   upload:
@@ -56,11 +63,9 @@ jobs:
           VERSION_NAME: ${{ inputs.version_name }}
           TINYUI_CHANNEL: ${{ inputs.tinyui_channel }}
         run: |
-          [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "❌ 版本号须为 x.y.z"; exit 1; }
-          # 前半段与 Android 的 versionCode 同一算法
-          CODE=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || { echo "❌ 版本号须为 x.y.z，且不带前导零"; exit 1; }
           echo "MARKETING_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$CODE.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=${{ github.run_number }}.${{ github.run_attempt }}" >> "$GITHUB_ENV"
           # Gradle 由 Xcode 的构建脚本调起，传不进 -P，写进用户级配置
           mkdir -p ~/.gradle && echo "tinyui.channel=$TINYUI_CHANNEL" >> ~/.gradle/gradle.properties
 
