@@ -15,6 +15,7 @@ import whl.trending.ai.core.ContentReport
 import whl.trending.ai.core.ProPaywall
 import whl.trending.ai.core.analytics.AiKind
 import whl.trending.ai.core.analytics.AiOutcome
+import whl.trending.ai.core.analytics.AllowanceStep
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.VoiceInputOutcome
 import whl.trending.ai.core.analytics.track
@@ -24,6 +25,7 @@ import whl.trending.ai.data.remote.trackAuthTokenCache
 import whl.trending.ai.ui.profile.ProBadge
 import wang.harlon.chatbase.host.ChatAiEvent
 import wang.harlon.chatbase.host.ChatAiOutcome
+import wang.harlon.chatbase.host.ChatAllowanceStep
 import wang.harlon.chatbase.host.ChatHost
 import wang.harlon.chatbase.host.ChatVoiceOutcome
 import wang.harlon.chatbase.host.chatHost
@@ -68,6 +70,8 @@ private object TrendingChatHost : ChatHost {
     override fun imagesMaxCount() = globalSettingsManager.chatImagesMaxCount()
     override fun imagesPerImageJpegKb() = globalSettingsManager.chatImagesPerImageJpegKb()
     override fun voiceMaxDurationMs() = globalSettingsManager.chatVoiceMaxDurationMs()
+    override fun allowanceNoticedPeriod() = globalSettingsManager.currentAllowanceNoticedPeriod()
+    override fun markAllowanceNoticed(period: String) = globalSettingsManager.setAllowanceNoticedPeriod(period)
     override fun installId() = globalSettingsManager.getOrCreateInstallId()
 
     /** 仅 app 语言为中文（或跟随系统且系统为中文）时用 zh，其余 en（与后端默认一致）。 */
@@ -107,6 +111,13 @@ private object TrendingChatHost : ChatHost {
                     ChatVoiceOutcome.PRO_GATE -> VoiceInputOutcome.PRO_GATE
                 },
                 durationMs = event.durationMs,
+            )
+            is ChatAiEvent.AllowanceNotice -> AppEvent.AllowanceNotice(
+                step = when (event.step) {
+                    ChatAllowanceStep.LOW -> AllowanceStep.LOW
+                    ChatAllowanceStep.EXHAUSTED -> AllowanceStep.EXHAUSTED
+                    ChatAllowanceStep.SWITCHED_TO_DEFAULT -> AllowanceStep.SWITCHED_TO_DEFAULT
+                },
             )
         },
     )

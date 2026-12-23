@@ -22,8 +22,8 @@ import whl.trending.ai.data.local.SettingsManager
 import whl.trending.ai.data.local.globalLastDataCache
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeUser
-import whl.trending.ai.data.model.QuotaResponse
 import whl.trending.ai.data.repository.UserRepository
+import wang.harlon.chatbase.model.ChatQuota
 
 // 等登录态落定的上限，见 awaitResolvedAuthState
 private val AUTH_RESOLVE_TIMEOUT = 3.seconds
@@ -44,7 +44,7 @@ data class ProfileUiState(
     val loggedIn: Boolean = false,
     val isError: Boolean = false,
     /** credits 余额（账户页配额卡）；加载中/失败为 null，失败态由 [quotaError] 区分 */
-    val quota: QuotaResponse? = null,
+    val quota: ChatQuota? = null,
     /** quota 拉取失败且无旧值可展示：配额卡显示错误占位，不影响页面其余部分 */
     val quotaError: Boolean = false,
 )

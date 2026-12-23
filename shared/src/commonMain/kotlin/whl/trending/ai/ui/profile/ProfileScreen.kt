@@ -31,7 +31,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -47,22 +46,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import trendingai.shared.generated.resources.Res
 import trendingai.shared.generated.resources.account_github_entry
@@ -84,11 +76,7 @@ import trendingai.shared.generated.resources.delete_account_done
 import trendingai.shared.generated.resources.favorites
 import trendingai.shared.generated.resources.profile_load_failed
 import trendingai.shared.generated.resources.profile_quota_error
-import trendingai.shared.generated.resources.profile_quota_exhausted
 import trendingai.shared.generated.resources.profile_quota_help
-import trendingai.shared.generated.resources.profile_quota_reset_hours
-import trendingai.shared.generated.resources.profile_quota_reset_soon
-import trendingai.shared.generated.resources.profile_quota_used
 import trendingai.shared.generated.resources.profile_retry
 import trendingai.shared.generated.resources.sign_in
 import trendingai.shared.generated.resources.sign_out
@@ -98,15 +86,15 @@ import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.auth.isGithubOAuthSupported
 import whl.trending.ai.core.ProPaywall
 import whl.trending.ai.core.AccountLink
-import whl.trending.ai.core.DateTimeUtils
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeUser
-import whl.trending.ai.data.model.QuotaResponse
 import wang.harlon.appsettings.ui.InfoDialog
 import whl.trending.ai.ui.common.LocalContentBottomPadding
 import whl.trending.ai.ui.common.LocalContentTopPadding
 import wang.harlon.appsettings.ui.SettingsGroup
 import whl.trending.ai.ui.subscription.ManageSubscriptionItem
+import wang.harlon.chatbase.model.ChatQuota
+import wang.harlon.chatbase.ui.ChatQuotaPanel
 
 /**
  * 个人中心：只讲「你是谁、你还剩多少额度、你收藏了什么」。
@@ -438,7 +426,7 @@ private fun AccountHeader(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanUsageCard(
-    quota: QuotaResponse?,
+    quota: ChatQuota?,
     quotaError: Boolean,
     quotaHelp: QuotaHelpContent?,
     loggedIn: Boolean,
@@ -489,66 +477,8 @@ private fun PlanUsageCard(
             }
 
             when {
-                quota != null -> {
-                    // 主展示只讲「用掉了多大比例」和「何时重置」，不透出余额绝对值；
-                    // 费率与档位数字由服务端下发的说明弹窗承担，本地不写任何数字。
-                    val usedRatio = remember(quota.balance, quota.dailyGrant) {
-                        if (quota.dailyGrant <= 0) 0f
-                        else ((quota.dailyGrant - quota.balance).toFloat() / quota.dailyGrant)
-                            .coerceIn(0f, 1f)
-                    }
-                    val exhausted = quota.balance <= 0
-                    Text(
-                        if (exhausted) stringResource(Res.string.profile_quota_exhausted)
-                        else stringResource(
-                            Res.string.profile_quota_used,
-                            "${(usedRatio * 100).roundToInt()}%",
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    // 加粗到 8dp（默认 4dp）。振幅用组件默认函数：≤10% 与 ≥95% 自动收平成
-                    // 直线——逼近上限时正好是红色直线，比红色波浪更像警示，不必自定义。
-                    val barStroke = with(LocalDensity.current) {
-                        Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
-                    }
-                    LinearWavyProgressIndicator(
-                        // 走「已用」方向：没用过时是空条（视觉最轻），越用越长；
-                        // 逼近上限才转 error 红，让「该升级了」的信号在需要时自己浮现。
-                        progress = { usedRatio },
-                        color = if (usedRatio >= 0.9f) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.secondary,
-                        stroke = barStroke,
-                        trackStroke = barStroke,
-                        // 保持默认容器高度：振幅按容器高度等比放大，撑高后波形会夸张到喧宾夺主
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    // 每分钟自算：resetAt 一整天恒定，用它做 remember key 会把小时数冻在进页面
-                    // 那一刻（停留久了显示偏大，且下拉刷新也救不回来——quota 内容不变时本卡片
-                    // 整个被 skip）。produceState 自带 state，重组由它自己触发。
-                    val resetHours by produceState(
-                        initialValue = DateTimeUtils.hoursUntil(quota.resetAt),
-                        key1 = quota.resetAt,
-                    ) {
-                        while (true) {
-                            value = DateTimeUtils.hoursUntil(quota.resetAt)
-                            delay(1.minutes)
-                        }
-                    }
-                    // 委托属性不能智能转换，先落到局部 val
-                    val hours = resetHours
-                    val resetText = when {
-                        hours == null -> null
-                        hours <= 1 -> stringResource(Res.string.profile_quota_reset_soon)
-                        else -> stringResource(Res.string.profile_quota_reset_hours, hours)
-                    }
-                    if (resetText != null) {
-                        Text(
-                            resetText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                // 百分比、进度条与恢复时间都由 chatbase-kmp 画：有月度额度时它只展示月度额度
+                quota != null -> ChatQuotaPanel(quota)
 
                 quotaError -> Text(
                     stringResource(Res.string.profile_quota_error),
