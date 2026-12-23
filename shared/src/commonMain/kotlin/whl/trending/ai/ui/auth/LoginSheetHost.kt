@@ -110,6 +110,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var cooldown by remember { mutableStateOf(0) }
+    var maybeSent by remember { mutableStateOf(false) }
     // 进程级注入，启动即定，不会在面板存活期间变化
     val githubEnabled = remember { isGithubSignInOffered }
 
@@ -141,9 +142,17 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                     cooldown = it.cooldownSeconds
                     step = Step.CODE
                     code = ""
+                    maybeSent = false
                 }
                 .onFailure {
-                    error = describe(it)
+                    val justSent = step == Step.EMAIL && codeWasJustSent(it)
+                    if (justSent || codeMayHaveBeenSent(it)) {
+                        step = Step.CODE
+                        maybeSent = true
+                    }
+                    // 刚发过码不算出错，直接让他填；还要等多久看重发按钮
+                    if (!justSent) error = describe(it)
+                    resendCooldownSeconds(it)?.let { seconds -> cooldown = seconds }
                     // 发码这段没有终态事件的话，「输了邮箱→没收到码」的流失在漏斗里是暗的
                     track(
                         AppEvent.AuthFinished(
@@ -250,6 +259,7 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                     busy = busy,
                     cooldown = cooldown,
                     onResend = ::send,
+                    maybeSent = maybeSent,
                 )
             }
 

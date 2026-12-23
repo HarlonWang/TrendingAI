@@ -179,6 +179,60 @@ class GuestSessionTest {
     }
 
     @Test
+    fun `转移期间标记正在同步——从登录那一刻起，到账后结束`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        StoreBillingHolder.instance = FakeBilling(synced = true, gate = gate)
+        val account = FakeLocalAccount(guest = true, purchaseOwner = "u-guest")
+        val manager = manager(tokens = TokenPair("g0", "gr0"), account = account)
+        assertFalse(manager.purchaseSyncing.value)
+
+        manager.onSignedIn()
+        assertTrue(manager.purchaseSyncing.value)
+
+        manager.transferGuestPurchase("u-member")
+        assertTrue(manager.purchaseSyncing.value)
+        gate.complete(Unit)
+
+        assertEquals(1, proAwaited)
+        assertFalse(manager.purchaseSyncing.value)
+    }
+
+    @Test
+    fun `重启后接着转移——界面看到已登录之前就标记，免得先闪一下免费版`() = runTest {
+        val manager = manager(tokens = TokenPair("a0", "r0"), account = FakeLocalAccount(purchaseOwner = "u-guest"))
+        assertEquals(AuthState.LoggedIn, manager.authState.value)
+        assertTrue(manager.purchaseSyncing.value)
+
+        StoreBillingHolder.instance = FakeBilling(synced = null)
+        manager.transferGuestPurchase("u-member")
+        assertFalse(manager.purchaseSyncing.value)
+    }
+
+    @Test
+    fun `没有要转移的、转移失败、中途登出——都不会停在正在同步`() = runTest {
+        val plain = manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true))
+        plain.onSignedIn()
+        assertFalse(plain.purchaseSyncing.value)
+
+        val bound = manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true, purchaseOwner = "u-guest"))
+        bound.onSignedIn()
+        bound.transferGuestPurchase("u-guest")
+        assertFalse(bound.purchaseSyncing.value)
+
+        StoreBillingHolder.instance = FakeBilling(synced = null)
+        val failed = manager(tokens = TokenPair("a0", "r0"), account = FakeLocalAccount(purchaseOwner = "u-guest"))
+        failed.transferGuestPurchase("u-member")
+        assertFalse(failed.purchaseSyncing.value)
+
+        StoreBillingHolder.instance = FakeBilling(synced = true, gate = CompletableDeferred())
+        val signedOut = manager(tokens = TokenPair("a0", "r0"), account = FakeLocalAccount(purchaseOwner = "u-guest"))
+        signedOut.transferGuestPurchase("u-member")
+        assertTrue(signedOut.purchaseSyncing.value)
+        signedOut.signOut()
+        assertFalse(signedOut.purchaseSyncing.value)
+    }
+
+    @Test
     fun `chat 的已登录——游客只有付费后才算`() {
         assertTrue(AuthState.LoggedIn.countsAsLoggedIn { false })
         assertTrue(AuthState.Guest.countsAsLoggedIn { true })

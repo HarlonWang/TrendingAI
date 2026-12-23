@@ -185,6 +185,7 @@
     <string name="account_signed_out_prompt">登录以同步你的数据，并解锁更多额度</string>
     <string name="account_plan_title">套餐与用量</string>
     <string name="account_tier_free">免费版</string>
+    <string name="account_tier_syncing">正在同步订阅…</string>
     <string name="account_tier_pro">Pro</string>
     <string name="account_upgrade_cta">升级 Pro</string>
     <string name="account_upgrade_hint">解锁更高额度与全部高阶模型</string>
@@ -280,6 +281,7 @@
     <string name="login_email_hint">邮箱地址</string>
     <string name="login_code_hint">6 位验证码</string>
     <string name="login_code_sent_to">验证码已发送至 %s</string>
+    <string name="login_code_maybe_sent">验证码可能已发送至 %s。收到就直接填写，没收到请重新发送。</string>
     <string name="login_code_spam_hint">没收到？请检查垃圾邮件文件夹</string>
     <string name="login_continue">继续</string>
     <string name="login_resend">重新发送</string>
