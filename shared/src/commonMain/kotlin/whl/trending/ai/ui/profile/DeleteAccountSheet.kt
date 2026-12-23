@@ -58,6 +58,8 @@ import whl.trending.ai.data.model.MeUser
 import whl.trending.ai.ui.auth.AuthCodeEntry
 import whl.trending.ai.ui.auth.authErrorReason
 import whl.trending.ai.ui.auth.authErrorText
+import whl.trending.ai.ui.auth.codeMayHaveBeenSent
+import whl.trending.ai.ui.auth.resendCooldownSeconds
 import whl.trending.ai.ui.subscription.ManageSubscriptionItem
 
 private enum class Step { CONFIRM, CODE }
@@ -86,6 +88,7 @@ fun DeleteAccountSheet(
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var cooldown by remember { mutableStateOf(0) }
+    var maybeSent by remember { mutableStateOf(false) }
     val errorText = authErrorText()
     // 早期的 GitHub 账号没存邮箱，验证码无处可发；用 GitHub 重新登录一次会补上
     val email = user.email?.takeIf { it.isNotBlank() }
@@ -106,7 +109,13 @@ fun DeleteAccountSheet(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = e
+                if (which == AccountDeletionStep.CODE_SENT && codeMayHaveBeenSent(e)) {
+                    step = Step.CODE
+                    maybeSent = true
+                } else {
+                    failure = e
+                    resendCooldownSeconds(e)?.let { cooldown = it }
+                }
                 track(
                     AppEvent.AccountDeletion(
                         which,
@@ -124,6 +133,7 @@ fun DeleteAccountSheet(
         track(AppEvent.AccountDeletion(AccountDeletionStep.CODE_SENT, ActionOutcome.OK))
         step = Step.CODE
         code = ""
+        maybeSent = false
     }
 
     // 成功埋点由 manager 记：那时账号标识已摘掉，且面板可能已随登出消失
@@ -177,6 +187,7 @@ fun DeleteAccountSheet(
                     busy = busy,
                     cooldown = cooldown,
                     onResend = ::send,
+                    maybeSent = maybeSent,
                 )
             }
 

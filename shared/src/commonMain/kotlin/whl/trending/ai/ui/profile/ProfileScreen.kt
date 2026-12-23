@@ -75,6 +75,7 @@ import trendingai.shared.generated.resources.account_signed_out_prompt
 import trendingai.shared.generated.resources.account_signed_out_title
 import trendingai.shared.generated.resources.account_signin_for_more
 import trendingai.shared.generated.resources.account_tier_free
+import trendingai.shared.generated.resources.account_tier_syncing
 import trendingai.shared.generated.resources.account_upgrade_cta
 import trendingai.shared.generated.resources.account_upgrade_hint
 import trendingai.shared.generated.resources.cancel
@@ -141,6 +142,9 @@ fun ProfileScreen(
         initial = globalSettingsManager.currentIsPro()
     )
 
+    val loginbaseManager = globalAuthManager as? LoginbaseAuthManager
+    val purchaseSyncing = loginbaseManager?.purchaseSyncing?.collectAsState()?.value == true
+
     var showSignOutDialog by remember { mutableStateOf(false) }
     // 存打开那一刻的用户：注销成功会先把 uiState.user 清空，面板不能因此提前消失、丢掉完成提示
     var deletingUser by remember { mutableStateOf<MeUser?>(null) }
@@ -176,11 +180,10 @@ fun ProfileScreen(
         )
     }
 
-    val deletionManager = globalAuthManager as? LoginbaseAuthManager
     deletingUser?.let { user ->
-        if (deletionManager != null) {
+        if (loginbaseManager != null) {
             DeleteAccountSheet(
-                manager = deletionManager,
+                manager = loginbaseManager,
                 user = user,
                 onDeleted = {
                     deletingUser = null
@@ -242,6 +245,7 @@ fun ProfileScreen(
                         quotaHelp = quotaHelp,
                         loggedIn = uiState.loggedIn,
                         isPro = isPro,
+                        purchaseSyncing = purchaseSyncing,
                         // 进订阅页，不再直奔 Sponsors，也不再要求先关联 GitHub：
                         // Paddle 的身份键是 app_users.user_id（走 custom_data），与 GitHub 无关。
                         // 那道关联闸是 Sponsors 专属前置（权益以 GitHub 数字 ID 发放），
@@ -439,6 +443,7 @@ private fun PlanUsageCard(
     quotaHelp: QuotaHelpContent?,
     loggedIn: Boolean,
     isPro: Boolean,
+    purchaseSyncing: Boolean,
     onUpgrade: () -> Unit,
     onSignIn: () -> Unit,
 ) {
@@ -469,7 +474,11 @@ private fun PlanUsageCard(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (isPro) ProBadge() else if (loggedIn) TierPillFree()
+                when {
+                    isPro -> ProBadge()
+                    purchaseSyncing -> TierPill(stringResource(Res.string.account_tier_syncing))
+                    loggedIn -> TierPill(stringResource(Res.string.account_tier_free))
+                }
             }
             if (showHelp && quotaHelp != null) {
                 InfoDialog(
@@ -576,7 +585,8 @@ private fun PlanUsageCard(
         // 刻意不做填充按钮——带动词的行 + 尾部箭头已足够表达动作，视觉权重却低两档。
         // 未登录也给：先看价格与权益再决定登不登录，登录推迟到购买那一刻——订阅页自己处理
         // （Paddle 渠道 CTA 变「登录后订阅」；商店渠道可直接购买，不登录也行）。口径变化见 docs/analytics-notes.md。
-        if (!isPro) {
+        // 订阅正在转过来时不给：这时让人升级等于让他再买一次
+        if (!isPro && !purchaseSyncing) {
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text(stringResource(Res.string.account_upgrade_cta)) },
@@ -601,13 +611,13 @@ private fun PlanUsageCard(
 }
 
 /**
- * Free 档小徽章（与金色 ProBadge 区分，采用中性容器色）。
+ * 非 Pro 的档位小徽章（与金色 ProBadge 区分，采用中性容器色）。
  * 纯状态标识、不可点：pill 表达「你现在处于什么档」，动作交给卡片底部那行升级入口。
  */
 @Composable
-private fun TierPillFree() {
+private fun TierPill(text: String) {
     Text(
-        text = stringResource(Res.string.account_tier_free),
+        text = text,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier

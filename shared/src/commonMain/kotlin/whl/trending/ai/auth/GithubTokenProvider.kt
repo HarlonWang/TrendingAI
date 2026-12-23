@@ -22,10 +22,17 @@ open class GithubTokenProvider(
 ) {
     private var cached: String? = null
 
+    /** 每次 [clear] 都变：跨过它的在途请求属于上一个会话，结果不能要。 */
+    private var generation = 0
+
     open suspend fun lookup(): GithubTokenLookup {
         cached?.let { return GithubTokenLookup.Available(it) }
+        val startedAt = generation
         return try {
-            val token = accountApi.fetchGithubToken() ?: return GithubTokenLookup.Missing
+            val token = accountApi.fetchGithubToken()
+            // 等待期间登出过：写回缓存会让下一个登录的人用上一个人的 GitHub 身份
+            if (generation != startedAt) return GithubTokenLookup.Failed
+            if (token == null) return GithubTokenLookup.Missing
             cached = token
             GithubTokenLookup.Available(token)
         } catch (e: Exception) {
@@ -38,6 +45,7 @@ open class GithubTokenProvider(
     open suspend fun get(): String? = (lookup() as? GithubTokenLookup.Available)?.token
 
     fun clear() {
+        generation++
         cached = null
     }
 

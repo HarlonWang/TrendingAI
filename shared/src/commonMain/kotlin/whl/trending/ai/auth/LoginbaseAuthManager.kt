@@ -7,12 +7,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +46,9 @@ import whl.trending.ai.data.repository.globalFavoriteRepository
 /** 注销前等积压埋点发完的上限 */
 private const val FLUSH_TIMEOUT_MS = 5_000L
 
+/** 「正在同步订阅」最多显示多久：略长于 [ProCheckout.reconcile] 一整轮，超过就如实显示当前档位 */
+private const val PURCHASE_SYNC_TIMEOUT_MS = 45_000L
+
 /** loginbase 服务端挂载点（`/auth` 前缀，与 api.trendingai.cn 同域） */
 private const val AUTH_BASE_URL = "https://api.trendingai.cn/auth"
 
@@ -67,6 +72,15 @@ class LoginbaseAuthManager(
     /** 进行中的 [transferGuestPurchase]。会话一结束就要取消，否则它会接着改下一个会话的状态。 */
     private var transferJob: Job? = null
 
+    private val _purchaseSyncing = MutableStateFlow(false)
+
+    /**
+     * 游客名下的订阅正在归到登录账号。这十来秒里服务端答的是「免费版」，界面据此显示「正在同步」，
+     * 免得刚付过钱的人看到 Free 和升级入口。
+     */
+    val purchaseSyncing: StateFlow<Boolean> = _purchaseSyncing.asStateFlow()
+    private var syncTimeoutJob: Job? = null
+
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
@@ -83,7 +97,7 @@ class LoginbaseAuthManager(
                     setAnalyticsUser(null)
                     // 主动登出与被动失效都经过这里：商店侧回到匿名身份
                     StoreBillingHolder.signedOut()
-                    transferJob?.cancel()
+                    cancelTransfer()
                     clearAuthTokenCache()
                     // 被动失效不走 clearProfile()，留着的话界面已是未登录、点 star 仍会用上一个人的 GitHub 身份
                     GithubTokenProvider.shared.clear()
@@ -151,7 +165,29 @@ class LoginbaseAuthManager(
         // 没经过登出就换了会话：在途的游客响应要作废，插件里缓存的游客 token 也要清（服务端不吊销旧会话，它仍然有效）
         StoreBillingHolder.invalidateSession()
         clearAuthTokenCache()
+        // 从这里就算起而不是等 [transferGuestPurchase]：中间那次账号同步会先把 Pro 写成 false
+        if (localAccount.guestPurchaseOwner() != null) beginPurchaseSync()
         localAccount.setGuest(false)
+    }
+
+    private fun beginPurchaseSync() {
+        _purchaseSyncing.value = true
+        syncTimeoutJob?.cancel()
+        // 账号同步失败就轮不到转移，商店 SDK 也可能迟迟不回，都不能让界面一直停在「正在同步」
+        syncTimeoutJob = scope.launch {
+            delay(PURCHASE_SYNC_TIMEOUT_MS)
+            _purchaseSyncing.value = false
+        }
+    }
+
+    private fun endPurchaseSync() {
+        syncTimeoutJob?.cancel()
+        _purchaseSyncing.value = false
+    }
+
+    private fun cancelTransfer() {
+        transferJob?.cancel()
+        endPurchaseSync()
     }
 
     /**
@@ -165,22 +201,29 @@ class LoginbaseAuthManager(
         val owner = localAccount.guestPurchaseOwner() ?: return
         if (owner == userId) {
             localAccount.setGuestPurchaseOwner(null)
+            endPurchaseSync()
             return
         }
-        val billing = StoreBillingHolder.instance ?: return
+        val billing = StoreBillingHolder.instance ?: return endPurchaseSync()
         transferJob?.cancel()
+        beginPurchaseSync()
         transferJob = scope.launch {
-            val moved = billing.syncPurchases() ?: return@launch
-            // 商店 SDK 的等待不响应取消，等它回来时可能已经登出，甚至换了下一个游客
-            ensureActive()
-            localAccount.setGuestPurchaseOwner(null)
-            if (moved) awaitPro()
+            try {
+                val moved = billing.syncPurchases() ?: return@launch
+                // 商店 SDK 的等待不响应取消，等它回来时可能已经登出，甚至换了下一个游客
+                ensureActive()
+                localAccount.setGuestPurchaseOwner(null)
+                if (moved) awaitPro()
+            } finally {
+                // 被取消的不收尾：取消方已收过，此刻的状态可能属于接替它的那一次
+                if (isActive) endPurchaseSync()
+            }
         }
     }
 
     override fun signOut() {
         scope.launch {
-            transferJob?.cancel()
+            cancelTransfer()
             // 本地清理排在 client.signOut() 前：后者要等 DELETE /sessions 返回，慢网下可达 15s
             clearLocalUserState()
             setAnalyticsUser(null)
@@ -206,7 +249,7 @@ class LoginbaseAuthManager(
                 if (client.authState.value !is LoginbaseState.SignedOut) setAnalyticsUser(userId)
                 throw e
             }
-            transferJob?.cancel()
+            cancelTransfer()
             clearLocalUserState()
             track(AppEvent.AccountDeletion(AccountDeletionStep.DELETED, ActionOutcome.OK))
         }.await()
