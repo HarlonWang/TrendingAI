@@ -97,6 +97,7 @@ class SettingsManager(private val settings: ObservableSettings) {
     private val CHECKOUT_OPENED_AT_KEY = "prefs_checkout_opened_at"
     // 存储 key 的字面量不随常量名改动——改了等于丢掉存量用户已选的模型
     private val CHAT_MODEL_CHOICE_KEY = "prefs_selected_chat_model"
+    private val ALLOWANCE_NOTICED_PERIOD_KEY = "prefs_allowance_noticed_period"
     private val OPEN_LINKS_IN_CUSTOM_TAB_KEY = "prefs_open_links_in_custom_tab"
     private val TRENDING_NEW_ONLY_DEFAULT_KEY = "prefs_trending_new_only_default"
     private val MIN_VERSION_KEY = "prefs_min_version"
@@ -441,6 +442,13 @@ class SettingsManager(private val settings: ObservableSettings) {
     /** 回到「跟随服务端默认」：手选默认项、下架/越权自愈、登出清残留三处共用。 */
     fun followServerDefault() {
         settings.remove(CHAT_MODEL_CHOICE_KEY)
+    }
+
+    /** 已提示过「月度额度快用完」的那一期，值由 chatbase-kmp 给，原样存取；没提示过为 null */
+    fun currentAllowanceNoticedPeriod(): String? = settings.getStringOrNull(ALLOWANCE_NOTICED_PERIOD_KEY)
+
+    fun setAllowanceNoticedPeriod(period: String) {
+        settings.putString(ALLOWANCE_NOTICED_PERIOD_KEY, period)
     }
 
     val subscribedEmail: Flow<String?> = settings.getStringOrNullFlow(SUBSCRIBED_EMAIL_KEY)

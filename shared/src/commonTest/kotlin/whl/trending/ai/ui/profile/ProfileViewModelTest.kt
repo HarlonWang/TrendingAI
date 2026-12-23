@@ -32,7 +32,7 @@ import whl.trending.ai.data.local.SettingsManager
 import whl.trending.ai.data.model.LocalizedText
 import whl.trending.ai.data.model.QuotaHelpRemoteConfig
 import whl.trending.ai.data.model.MeUser
-import whl.trending.ai.data.model.QuotaResponse
+import wang.harlon.chatbase.model.ChatQuota
 import whl.trending.ai.data.repository.UserRepository
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,12 +50,12 @@ class ProfileViewModelTest {
 
     private class FakeUserRepository(
         val onFetchMe: suspend () -> MeUser = { profileMeUser() },
-        val onFetchQuota: suspend () -> QuotaResponse = {
-            QuotaResponse(balance = 8, dailyGrant = 10, resetAt = "2026-07-24T00:00:00.000Z", tier = "user")
+        val onFetchQuota: suspend () -> ChatQuota = {
+            ChatQuota(balance = 8, dailyGrant = 10, resetAt = "2026-07-24T00:00:00.000Z", tier = "user")
         },
     ) : UserRepository() {
         override suspend fun fetchMe(): MeUser = onFetchMe()
-        override suspend fun fetchQuota(): QuotaResponse = onFetchQuota()
+        override suspend fun fetchQuota(): ChatQuota = onFetchQuota()
     }
 
     private fun settings(): SettingsManager = SettingsManager(MapSettings() as ObservableSettings)

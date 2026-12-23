@@ -3,6 +3,8 @@ package whl.trending.ai.data.repository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import wang.harlon.chatbase.engine.ChatApi
+import wang.harlon.chatbase.model.ChatQuota
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.setAnalyticsUser
 import whl.trending.ai.core.billing.StoreBillingHolder
@@ -12,7 +14,6 @@ import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeResponse
 import whl.trending.ai.data.model.MeUser
 import whl.trending.ai.data.model.ProRefreshResponse
-import whl.trending.ai.data.model.QuotaResponse
 import whl.trending.ai.data.remote.ApiException
 import whl.trending.ai.data.remote.TrendingApi
 
@@ -30,9 +31,8 @@ open class UserRepository(
 
     open suspend fun fetchMe(): MeUser = fetchMeResponse().user
 
-    /** credits 余额。X-Install-Id 恒传，token 有无由鉴权插件决定（服务端据此定档）；不做缓存。 */
-    open suspend fun fetchQuota(): QuotaResponse =
-        api.fetchQuota(globalSettingsManager.getOrCreateInstallId())
+    /** AI 额度，由 chatbase-kmp 拉取（鉴权与安装标识走 TrendingChatHost）；不做缓存。 */
+    open suspend fun fetchQuota(): ChatQuota = ChatApi.fetchQuota()
 
     /**
      * 登录成功/应用启动（已登录）时调用：服务端建档 + 刷新 last_login_at，并缓存头像与 Pro 权益态。

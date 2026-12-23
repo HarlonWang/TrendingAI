@@ -13,7 +13,6 @@ import whl.trending.ai.data.model.ProRefreshResponse
 import whl.trending.ai.data.model.PicksResponse
 import whl.trending.ai.data.model.PortalResponse
 import whl.trending.ai.data.model.PricesResponse
-import whl.trending.ai.data.model.QuotaResponse
 import whl.trending.ai.data.model.ReadmeResponse
 import whl.trending.ai.data.model.SubscribeResponse
 import whl.trending.ai.data.model.SubscriptionResponse
@@ -200,20 +199,6 @@ open class TrendingApi {
             throw ApiException(response.status.value, response.bodyAsText())
         }
         return response.body<MeResponse>()
-    }
-
-    /**
-     * credits 余额查询（账户页配额卡）。X-Install-Id 必传（匿名记账主体）；
-     * 已登录再带 Bearer——服务端按 user 主体与档位返回。响应服务端禁缓存，每次都是实时余额。
-     */
-    open suspend fun fetchQuota(installId: String): QuotaResponse {
-        val response = client.get("$baseHost/api/quota") {
-            header("X-Install-Id", installId)
-        }
-        if (response.status.value !in 200..299) {
-            throw ApiException(response.status.value, response.bodyAsText())
-        }
-        return response.body<QuotaResponse>()
     }
 
     /**

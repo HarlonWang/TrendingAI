@@ -36,13 +36,3 @@ data class MeUser(
     val email: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
 )
-
-/** GET /api/quota 响应（查询顺带完成当日懒授予，返回即真实余额）。 */
-@Serializable
-data class QuotaResponse(
-    val balance: Int,
-    val dailyGrant: Int,
-    /** 下次授予（UTC 零点重置）时间，ISO-8601 */
-    val resetAt: String,
-    val tier: String,
-)
