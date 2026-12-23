@@ -1,5 +1,6 @@
 package whl.trending.ai.auth
 
+import kotlin.concurrent.Volatile
 import whl.trending.ai.data.remote.GithubTokenApi
 
 /** 一次 GitHub token 取回的结果。区分「服务端明确没存」与「没问到」，两者的 UI 归宿不同。 */
@@ -20,20 +21,25 @@ sealed interface GithubTokenLookup {
 open class GithubTokenProvider(
     private val accountApi: GithubTokenApi = GithubTokenApi(),
 ) {
-    private var cached: String? = null
+    /** 缓存连同取它时的 [generation] 一起存、读时核对：迟到的写入哪怕落在 [clear] 之后也不会被用到。 */
+    private class Cached(val generation: Int, val token: String)
+
+    @Volatile
+    private var cached: Cached? = null
 
     /** 每次 [clear] 都变：跨过它的在途请求属于上一个会话，结果不能要。 */
+    @Volatile
     private var generation = 0
 
     open suspend fun lookup(): GithubTokenLookup {
-        cached?.let { return GithubTokenLookup.Available(it) }
         val startedAt = generation
+        cached?.takeIf { it.generation == startedAt }?.let { return GithubTokenLookup.Available(it.token) }
         return try {
             val token = accountApi.fetchGithubToken()
-            // 等待期间登出过：写回缓存会让下一个登录的人用上一个人的 GitHub 身份
+            // 等待期间登出过：用了它会让下一个登录的人用上一个人的 GitHub 身份
             if (generation != startedAt) return GithubTokenLookup.Failed
             if (token == null) return GithubTokenLookup.Missing
-            cached = token
+            cached = Cached(startedAt, token)
             GithubTokenLookup.Available(token)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

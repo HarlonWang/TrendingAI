@@ -145,13 +145,14 @@ private fun LoginSheet(source: String, onDismiss: () -> Unit) {
                     maybeSent = false
                 }
                 .onFailure {
-                    if (codeMayHaveBeenSent(it)) {
+                    val justSent = step == Step.EMAIL && codeWasJustSent(it)
+                    if (justSent || codeMayHaveBeenSent(it)) {
                         step = Step.CODE
                         maybeSent = true
-                    } else {
-                        error = describe(it)
-                        resendCooldownSeconds(it)?.let { seconds -> cooldown = seconds }
                     }
+                    // 刚发过码不算出错，直接让他填；还要等多久看重发按钮
+                    if (!justSent) error = describe(it)
+                    resendCooldownSeconds(it)?.let { seconds -> cooldown = seconds }
                     // 发码这段没有终态事件的话，「输了邮箱→没收到码」的流失在漏斗里是暗的
                     track(
                         AppEvent.AuthFinished(

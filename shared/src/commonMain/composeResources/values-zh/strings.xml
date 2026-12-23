@@ -281,7 +281,7 @@
     <string name="login_email_hint">邮箱地址</string>
     <string name="login_code_hint">6 位验证码</string>
     <string name="login_code_sent_to">验证码已发送至 %s</string>
-    <string name="login_code_maybe_sent">网络中断，验证码可能已发送至 %s。收到就直接填写；没收到请检查网络后重新发送。</string>
+    <string name="login_code_maybe_sent">验证码可能已发送至 %s。收到就直接填写，没收到请重新发送。</string>
     <string name="login_code_spam_hint">没收到？请检查垃圾邮件文件夹</string>
     <string name="login_continue">继续</string>
     <string name="login_resend">重新发送</string>

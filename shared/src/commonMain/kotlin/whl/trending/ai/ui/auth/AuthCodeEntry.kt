@@ -33,9 +33,12 @@ import wang.harlon.loginbase.LoginbaseException
 
 // 邮箱验证码这一步的公共部分，登录面板与注销面板共用
 
+/** 单邮箱发码冷却（loginbase docs/protocol.md），也是限流响应没带等待时长时的缺省值 */
+private const val CODE_COOLDOWN_SECONDS = 60
+
 /**
  * 「已发送至 … + 6 位输入框 + 重发」。填满后做什么由调用方在 [onCodeChange] 里决定。
- * [maybeSent]：发码时断了网（见 [codeMayHaveBeenSent]），文案不能断言已发送。
+ * [maybeSent]：没拿到「已发送」的回执，只知道可能发过，文案不能断言。
  */
 @Composable
 internal fun AuthCodeEntry(
@@ -103,7 +106,7 @@ internal fun authErrorText(): (Throwable) -> String {
             e.error == AuthError.TOO_MANY_ATTEMPTS -> tooManyAttempts
             e.error == AuthError.TOO_MANY_REQUESTS -> {
                 // 向上取整：宁可让用户多等几秒，也不能按提示重试时窗口还差几秒没过
-                val secs = e.retryAfterSeconds ?: 60
+                val secs = e.retryAfterSeconds ?: CODE_COOLDOWN_SECONDS
                 if (secs >= 60) tooManyRequestsMinutesTemplate.replace("%d", ((secs + 59) / 60).toString())
                 else tooManyRequestsTemplate.replace("%d", secs.toString())
             }
@@ -118,9 +121,18 @@ internal fun authErrorText(): (Throwable) -> String {
  */
 internal fun codeMayHaveBeenSent(e: Throwable): Boolean = e is LoginbaseException.Network
 
-/** 被限流时还要等多少秒，用来给「重新发送」倒计时；不是限流返回 null。 */
+/**
+ * 撞上的是单邮箱 60 秒冷却：这个邮箱一分钟内刚发过码（多半是收起面板去看邮件又回来）。
+ * 另两层限流的等待都远长于此。只能用在登录上——注销与登录共用限流，码却不通用。
+ */
+internal fun codeWasJustSent(e: Throwable): Boolean =
+    e is LoginbaseException.Api && e.error == AuthError.TOO_MANY_REQUESTS &&
+        e.retryAfterSeconds?.let { it <= CODE_COOLDOWN_SECONDS } == true
+
+/** 被限流时还要等多少秒，用来给「重新发送」倒计时，与 [authErrorText] 的提示同一个数；不是限流返回 null。 */
 internal fun resendCooldownSeconds(e: Throwable): Int? =
-    (e as? LoginbaseException.Api)?.takeIf { it.error == AuthError.TOO_MANY_REQUESTS }?.retryAfterSeconds
+    (e as? LoginbaseException.Api)?.takeIf { it.error == AuthError.TOO_MANY_REQUESTS }
+        ?.let { it.retryAfterSeconds ?: CODE_COOLDOWN_SECONDS }
 
 /** 埋点归因**不能**复用 [authErrorText] 的返回值：那是本地化文案，进了 props 就是多语言高基数脏值。 */
 internal fun authErrorReason(e: Throwable): String = when (e) {

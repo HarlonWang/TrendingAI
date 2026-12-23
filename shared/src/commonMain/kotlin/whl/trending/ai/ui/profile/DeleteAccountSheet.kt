@@ -109,13 +109,12 @@ fun DeleteAccountSheet(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failure = e
                 if (which == AccountDeletionStep.CODE_SENT && codeMayHaveBeenSent(e)) {
                     step = Step.CODE
                     maybeSent = true
-                } else {
-                    failure = e
-                    resendCooldownSeconds(e)?.let { cooldown = it }
                 }
+                resendCooldownSeconds(e)?.let { cooldown = it }
                 track(
                     AppEvent.AccountDeletion(
                         which,

@@ -46,7 +46,7 @@ import whl.trending.ai.data.repository.globalFavoriteRepository
 /** 注销前等积压埋点发完的上限 */
 private const val FLUSH_TIMEOUT_MS = 5_000L
 
-/** 「正在同步订阅」最多显示多久：略长于 [ProCheckout.reconcile] 一整轮，超过就如实显示当前档位 */
+/** 「正在同步订阅」从登录算起最多显示多久：略长于 [ProCheckout.reconcile] 一整轮，超过就如实显示当前档位 */
 private const val PURCHASE_SYNC_TIMEOUT_MS = 45_000L
 
 /** loginbase 服务端挂载点（`/auth` 前缀，与 api.trendingai.cn 同域） */
@@ -108,7 +108,7 @@ class LoginbaseAuthManager(
                     }
                 }
                 handled = state
-                _authState.value = when (state) {
+                val next = when (state) {
                     // 原样透传：restore 之前「是否登录」还没有答案，当未登录会让登录用户在
                     // 那一小段里被按匿名对待（见 AuthState.Unknown）
                     LoginbaseState.Unknown -> AuthState.Unknown
@@ -118,6 +118,14 @@ class LoginbaseAuthManager(
                     LoginbaseState.SignedIn, is LoginbaseState.RefreshFailed ->
                         if (isGuest) AuthState.Guest else AuthState.LoggedIn
                 }
+                // 登录与启动恢复会话都经过这里。要赶在界面看到「已登录」之前：随后的账号同步会先把 Pro
+                // 写成 false，等到 [transferGuestPurchase] 再标记就已经闪过一下免费版了
+                if (next is AuthState.LoggedIn && _authState.value !is AuthState.LoggedIn &&
+                    localAccount.guestPurchaseOwner() != null
+                ) {
+                    beginPurchaseSync()
+                }
+                _authState.value = next
             }
         }
     }
@@ -165,8 +173,6 @@ class LoginbaseAuthManager(
         // 没经过登出就换了会话：在途的游客响应要作废，插件里缓存的游客 token 也要清（服务端不吊销旧会话，它仍然有效）
         StoreBillingHolder.invalidateSession()
         clearAuthTokenCache()
-        // 从这里就算起而不是等 [transferGuestPurchase]：中间那次账号同步会先把 Pro 写成 false
-        if (localAccount.guestPurchaseOwner() != null) beginPurchaseSync()
         localAccount.setGuest(false)
     }
 
@@ -206,7 +212,6 @@ class LoginbaseAuthManager(
         }
         val billing = StoreBillingHolder.instance ?: return endPurchaseSync()
         transferJob?.cancel()
-        beginPurchaseSync()
         transferJob = scope.launch {
             try {
                 val moved = billing.syncPurchases() ?: return@launch

@@ -198,6 +198,17 @@ class GuestSessionTest {
     }
 
     @Test
+    fun `重启后接着转移——界面看到已登录之前就标记，免得先闪一下免费版`() = runTest {
+        val manager = manager(tokens = TokenPair("a0", "r0"), account = FakeLocalAccount(purchaseOwner = "u-guest"))
+        assertEquals(AuthState.LoggedIn, manager.authState.value)
+        assertTrue(manager.purchaseSyncing.value)
+
+        StoreBillingHolder.instance = FakeBilling(synced = null)
+        manager.transferGuestPurchase("u-member")
+        assertFalse(manager.purchaseSyncing.value)
+    }
+
+    @Test
     fun `没有要转移的、转移失败、中途登出——都不会停在正在同步`() = runTest {
         val plain = manager(tokens = TokenPair("g0", "gr0"), account = FakeLocalAccount(guest = true))
         plain.onSignedIn()

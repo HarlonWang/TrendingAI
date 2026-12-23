@@ -281,7 +281,7 @@
     <string name="login_email_hint">Email address</string>
     <string name="login_code_hint">6-digit code</string>
     <string name="login_code_sent_to">Code sent to %s</string>
-    <string name="login_code_maybe_sent">Connection interrupted. The code may already have been sent to %s. If you got it, enter it below. If not, check your connection and resend.</string>
+    <string name="login_code_maybe_sent">A code may already have been sent to %s. If you got it, enter it below. If not, resend it.</string>
     <string name="login_code_spam_hint">Did not get it? Check your spam folder.</string>
     <string name="login_continue">Continue</string>
     <string name="login_resend">Resend code</string>
