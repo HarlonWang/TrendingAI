@@ -212,6 +212,7 @@ fun ReadmeScreen(
                 HtmlWebView(
                     html = uiState.html,
                     colors = webViewColors,
+                    onOpenLink = uriHandler::openUri,
                     modifier = Modifier.fillMaxSize().padding(innerPadding)
                         .background(colorScheme.surface)
                 )
