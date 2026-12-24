@@ -17,7 +17,8 @@ data class WebViewColors(
  *
  * 用于展示应用内生成的 HTML 内容（如 GitHub README），
  * 通过 CSS 注入确保样式与当前主题一致。
- * 页面里的链接不在这个 WebView 内打开，点击后交给 [onOpenLink]；`#` 开头的页内跳转除外。
+ * 除 `#` 开头的页内跳转外，页面不会在这个 WebView 内跳走：
+ * 用户点击的网页与邮件链接交给 [onOpenLink]，其他协议的链接和页面自动跳转一律忽略。
  * 如需加载远程 URL，使用 [whl.trending.ai.ui.webview.WebViewScreen]（基于 kmp-webview）。
  */
 @Composable
@@ -28,11 +29,12 @@ expect fun HtmlWebView(
     modifier: Modifier = Modifier,
 )
 
-/**
- * 点击的链接是否要交给外部打开。HTML 以字符串加载、没有 baseURL，
- * 页内跳转的地址因此是 `about:blank#xxx`，留给 WebView 自己滚动。
- */
-internal fun isExternalLink(url: String): Boolean = !url.startsWith("about:", ignoreCase = true)
+/** HTML 以字符串加载、没有 baseURL，页内跳转的地址因此是 `about:blank#xxx`，留给 WebView 自己滚动。 */
+internal fun isInPageLink(url: String): Boolean = url.startsWith("about:", ignoreCase = true)
+
+/** 内容来自第三方，只放行网页与邮件；其他协议（`tel:`、各 App 的自定义 scheme）会直接拉起别的应用。 */
+internal fun canOpenOutside(url: String): Boolean =
+    listOf("https://", "http://", "mailto:").any { url.startsWith(it, ignoreCase = true) }
 
 internal fun wrapHtml(body: String, colors: WebViewColors): String {
     val textColor   = colors.text

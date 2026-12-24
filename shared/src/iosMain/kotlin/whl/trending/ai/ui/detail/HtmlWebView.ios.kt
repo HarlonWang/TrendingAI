@@ -57,14 +57,16 @@ private class LinkNavigationDelegate(
         decidePolicyForNavigationAction: WKNavigationAction,
         decisionHandler: (WKNavigationActionPolicy) -> Unit,
     ) {
-        val url = decidePolicyForNavigationAction.request.URL?.absoluteString
-        val isTappedLink = decidePolicyForNavigationAction.navigationType == WKNavigationTypeLinkActivated
-        if (isTappedLink && url != null && isExternalLink(url)) {
-            decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
-            onOpenLink(url)
-        } else {
+        val url = decidePolicyForNavigationAction.request.URL?.absoluteString.orEmpty()
+        // targetFrame 为 null 表示要开新窗口（target="_blank"）
+        val isSubframe = decidePolicyForNavigationAction.targetFrame?.mainFrame == false
+        if (isSubframe || isInPageLink(url)) {
             decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+            return
         }
+        decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+        val isTapped = decidePolicyForNavigationAction.navigationType == WKNavigationTypeLinkActivated
+        if (isTapped && canOpenOutside(url)) onOpenLink(url)
     }
 }
 

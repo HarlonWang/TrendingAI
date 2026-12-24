@@ -23,8 +23,8 @@ actual fun HtmlWebView(
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url.toString()
-                        if (!request.isForMainFrame || !isExternalLink(url)) return false
-                        currentOnOpenLink(url)
+                        if (!request.isForMainFrame || isInPageLink(url)) return false
+                        if (request.hasGesture() && canOpenOutside(url)) currentOnOpenLink(url)
                         return true
                     }
                 }
