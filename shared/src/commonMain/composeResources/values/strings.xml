@@ -149,7 +149,7 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Are you sure you want to sign out?</string>
     <string name="sign_out_favorites_cleared">Favorites will be cleared from this device and restored when you sign in again.</string>
-    <string name="sign_out_favorites_unsynced">Favorites not synced yet: %1$d. They will be lost if you sign out now. Check your connection and try again.</string>
+    <string name="sign_out_favorites_unsynced">Favorite changes not synced yet: %1$d. They will be lost if you sign out now. Check your connection and try again.</string>
     <string name="delete_account">Delete account</string>
     <string name="delete_account_warning">Your account and data will be deleted immediately and can&apos;t be recovered. Any remaining Pro time is forfeited.</string>
     <string name="delete_account_learn_more">What gets deleted</string>

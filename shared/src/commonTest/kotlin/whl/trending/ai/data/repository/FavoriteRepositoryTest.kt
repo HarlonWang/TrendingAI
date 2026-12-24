@@ -280,21 +280,67 @@ class FavoriteRepositoryTest {
     }
 
     @Test
-    fun 未同步条数_只数本地还在的待上传收藏() = runTest {
+    fun 未同步条数_新增与取消都算_同一条只算一次() = runTest {
         settings.setFavoritesMerged(true)
-        val synced = gh("a/b")
-        val added = gh("c/d")
-        val addedThenRemoved = gh("e/f")
-        settings.replaceFavorites(listOf(synced, added))
+        settings.replaceFavorites(listOf(gh("a/b"), gh("c/d")))
         settings.setPendingFavoriteOps(
             listOf(
-                PendingFavoriteOp("add", added.url, "github", added.externalId, added),
-                PendingFavoriteOp("add", addedThenRemoved.url, "github", addedThenRemoved.externalId, addedThenRemoved),
-                PendingFavoriteOp("delete", addedThenRemoved.url, "github", addedThenRemoved.externalId, null),
+                PendingFavoriteOp("add", gh("c/d").url, "github", "c/d", gh("c/d")),
+                PendingFavoriteOp("delete", gh("e/f").url, "github", "e/f", null),
+                PendingFavoriteOp("add", gh("e/f").url, "github", "e/f", gh("e/f")),
             )
         )
 
-        assertEquals(1, settings.currentUnsyncedFavoriteCount())
+        assertEquals(2, settings.currentUnsyncedFavoriteCount())
+    }
+
+    @Test
+    fun 增删立即入队_不等后台协程() = runTest {
+        settings.setFavoritesMerged(true)
+        settings.replaceFavorites(listOf(gh("a/b")))
+        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
+
+        repo.add(gh("c/d"))
+        repo.remove(gh("a/b").url)
+        assertEquals(2, settings.currentUnsyncedFavoriteCount())
+
+        advanceUntilIdle()
+        assertEquals(0, settings.currentUnsyncedFavoriteCount())
+        assertEquals(listOf("c/d"), api.puts.map { it.externalId })
+        assertEquals(listOf("github" to "a/b"), api.deletes)
+    }
+
+    @Test
+    fun 首次合并请求期间的增删不丢() = runTest {
+        settings.replaceFavorites(listOf(gh("a/b"), gh("c/d")))
+        val repo = repo()
+        api.whileInFlight = {
+            api.whileInFlight = {}
+            repo.add(gh("e/f"))
+            repo.remove(gh("a/b").url)
+        }
+
+        repo.sync()
+
+        val expected = setOf("c/d", "e/f")
+        assertEquals(expected, settings.currentFavorites().map { it.externalId }.toSet())
+        assertEquals(expected, api.server.values.map { it.externalId }.toSet())
+        assertEquals(0, settings.currentUnsyncedFavoriteCount())
+    }
+
+    // 登出先清本地、再等服务端吊销，这期间 loggedIn 仍为 true
+    @Test
+    fun requestSync_发起后随即登出_不把旧账号的收藏写回() = runTest {
+        settings.setFavoritesMerged(true)
+        api.seedServer(gh("a/b"))
+        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
+
+        repo.requestSync()
+        repo.onSignOut()
+        advanceUntilIdle()
+
+        assertTrue(settings.currentFavorites().isEmpty())
+        assertFalse(settings.favoritesMerged())
     }
 
     @Test

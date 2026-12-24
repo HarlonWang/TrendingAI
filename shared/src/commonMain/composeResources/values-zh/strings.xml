@@ -149,7 +149,7 @@
     <string name="sign_out">退出登录</string>
     <string name="sign_out_confirm">确定要退出登录吗？</string>
     <string name="sign_out_favorites_cleared">本机收藏会清空，重新登录后恢复。</string>
-    <string name="sign_out_favorites_unsynced">有 %1$d 条收藏还没同步，现在退出会丢失。请检查网络后再试。</string>
+    <string name="sign_out_favorites_unsynced">有 %1$d 条收藏改动还没同步，现在退出会丢失。请检查网络后再试。</string>
     <string name="delete_account">注销账号</string>
     <string name="delete_account_warning">注销后，账号和数据会立即删除，无法恢复；剩余的 Pro 时长也会作废。</string>
     <string name="delete_account_learn_more">查看会删除哪些数据</string>

@@ -284,8 +284,8 @@ class SettingsManager(private val settings: ObservableSettings) {
     }
 
     /**
-     * 登录期间还没传到云端的收藏条数，退出登录会丢的就是这些。
-     * 首次合并没成功过则全部算未同步；加了又删的不算，云端本来就不该有它。
+     * 登录期间还没传到云端的收藏改动条数（新增与取消都算，同一条只算一次），退出登录会丢的就是这些。
+     * 首次合并没成功过则本地收藏全部算未同步。
      */
     val unsyncedFavoriteCount: Flow<Int> = combine(
         settings.getStringOrNullFlow(FAVORITES_KEY),
@@ -293,12 +293,8 @@ class SettingsManager(private val settings: ObservableSettings) {
         settings.getBooleanFlow(FAVORITES_MERGED_KEY, false),
     ) { _, _, _ -> currentUnsyncedFavoriteCount() }
 
-    fun currentUnsyncedFavoriteCount(): Int {
-        val local = getCurrentFavorites()
-        if (!favoritesMerged()) return local.size
-        val pendingAdds = getPendingFavoriteOps().filter { it.op == "add" }.map { it.url }.toSet()
-        return local.count { it.url in pendingAdds }
-    }
+    fun currentUnsyncedFavoriteCount(): Int =
+        if (favoritesMerged()) getPendingFavoriteOps().distinctBy { it.url }.size else getCurrentFavorites().size
 
     /** 当前收藏快照（同步引擎读本地态用）。 */
     fun currentFavorites(): List<FavoriteItem> = getCurrentFavorites()
