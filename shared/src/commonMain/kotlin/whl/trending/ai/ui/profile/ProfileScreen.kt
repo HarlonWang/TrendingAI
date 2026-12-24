@@ -81,6 +81,8 @@ import trendingai.shared.generated.resources.profile_retry
 import trendingai.shared.generated.resources.sign_in
 import trendingai.shared.generated.resources.sign_out
 import trendingai.shared.generated.resources.sign_out_confirm
+import trendingai.shared.generated.resources.sign_out_favorites_cleared
+import trendingai.shared.generated.resources.sign_out_favorites_unsynced
 import whl.trending.ai.auth.LoginbaseAuthManager
 import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.auth.isGithubOAuthSupported
@@ -88,6 +90,7 @@ import whl.trending.ai.core.ProPaywall
 import whl.trending.ai.core.AccountLink
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.MeUser
+import whl.trending.ai.data.repository.globalFavoriteRepository
 import wang.harlon.appsettings.ui.InfoDialog
 import whl.trending.ai.ui.common.LocalContentBottomPadding
 import whl.trending.ai.ui.common.LocalContentTopPadding
@@ -141,10 +144,30 @@ fun ProfileScreen(
     val pullToRefreshState = rememberPullToRefreshState()
 
     if (showSignOutDialog) {
+        val favorites by globalSettingsManager.favorites.collectAsState(
+            remember { globalSettingsManager.currentFavorites() }
+        )
+        val unsyncedFavorites by globalSettingsManager.unsyncedFavoriteCount.collectAsState(
+            remember { globalSettingsManager.currentUnsyncedFavoriteCount() }
+        )
+        // 有没传完的就在打开时再传一次，传完提醒自己消失；还是失败，用户联网后重新打开即可再试
+        LaunchedEffect(Unit) { if (unsyncedFavorites > 0) globalFavoriteRepository.requestSync() }
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
             title = { Text(stringResource(Res.string.sign_out)) },
-            text = { Text(stringResource(Res.string.sign_out_confirm)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(Res.string.sign_out_confirm))
+                    if (unsyncedFavorites > 0) {
+                        Text(
+                            stringResource(Res.string.sign_out_favorites_unsynced, unsyncedFavorites),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (favorites.isNotEmpty()) {
+                        Text(stringResource(Res.string.sign_out_favorites_cleared))
+                    }
+                }
+            },
             confirmButton = {
                 // 破坏性动作用 error 色与「取消」拉开权重（见 docs/interaction-consistency-audit.md 决策表）
                 TextButton(

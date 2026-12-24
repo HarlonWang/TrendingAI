@@ -12,6 +12,7 @@ import com.russhwolf.settings.coroutines.getStringOrNullFlow
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -281,6 +282,19 @@ class SettingsManager(private val settings: ObservableSettings) {
             )
         )
     }
+
+    /**
+     * 登录期间还没传到云端的收藏改动条数（新增与取消都算，同一条只算一次），退出登录会丢的就是这些。
+     * 首次合并没成功过则本地收藏全部算未同步。
+     */
+    val unsyncedFavoriteCount: Flow<Int> = combine(
+        settings.getStringOrNullFlow(FAVORITES_KEY),
+        settings.getStringOrNullFlow(FAVORITES_PENDING_KEY),
+        settings.getBooleanFlow(FAVORITES_MERGED_KEY, false),
+    ) { _, _, _ -> currentUnsyncedFavoriteCount() }
+
+    fun currentUnsyncedFavoriteCount(): Int =
+        if (favoritesMerged()) getPendingFavoriteOps().distinctBy { it.url }.size else getCurrentFavorites().size
 
     /** 当前收藏快照（同步引擎读本地态用）。 */
     fun currentFavorites(): List<FavoriteItem> = getCurrentFavorites()

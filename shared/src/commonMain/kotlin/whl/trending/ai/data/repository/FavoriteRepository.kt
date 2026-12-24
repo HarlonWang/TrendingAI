@@ -45,10 +45,7 @@ class FavoriteRepository(
     fun add(item: FavoriteItem) {
         val resolved = if (item.externalId.isBlank()) item.copy(externalId = item.resolvedExternalId) else item
         settings.addFavorite(resolved)
-        if (canSyncOps()) {
-            val started = session
-            scope.launch { pushOp(started, PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved)) }
-        }
+        if (canSyncOps()) pushOp(PendingFavoriteOp("add", resolved.url, resolved.source, resolved.externalId, resolved))
     }
 
     /** 取消收藏：按 url 本地删除 + 埋点，随后后台推送删除。 */
@@ -56,8 +53,7 @@ class FavoriteRepository(
         val existing = settings.currentFavorites().firstOrNull { it.url == url }
         settings.removeFavorite(url)
         if (existing != null && canSyncOps()) {
-            val started = session
-            scope.launch { pushOp(started, PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null)) }
+            pushOp(PendingFavoriteOp("delete", url, existing.source, existing.resolvedExternalId, null))
         }
     }
 
@@ -65,9 +61,10 @@ class FavoriteRepository(
      * 登录 / 启动时的同步。匿名直接返回，纯本地。
      * 内部吞掉网络异常：失败保留本地态，下次再试。
      */
-    suspend fun sync() {
-        // 在排队等锁之前取：等锁期间登出过的同步，同样属于上一个会话
-        val started = session
+    suspend fun sync() = sync(session)
+
+    /** [started] 在发起时取，不等协程开跑或排到锁：其间登出过的同步，同样属于上一个会话。 */
+    private suspend fun sync(started: Int) {
         if (!loggedIn()) return
         mutex.withLock {
             if (session != started) return
@@ -79,13 +76,13 @@ class FavoriteRepository(
                         return@runCatching // batch 失败：不置 merged、不覆盖本地，下次重试
                     }
                     val current = writeIfCurrent(started) {
-                        settings.setPendingFavoriteOps(emptyList()) // batch 已全覆盖，清历史 op
+                        // batch 已覆盖快照，清历史 op；请求期间的增删不在快照里，补成 op，否则会被下面的全量覆盖冲掉
+                        settings.setPendingFavoriteOps(changesSince(local))
                         settings.setFavoritesMerged(true)
                     }
                     if (!current) return@runCatching
-                } else {
-                    flushPending(started)
                 }
+                flushPending(started)
                 // 全量拉取覆盖本地；叠加在途/未 flush 成功的 pending，避免刚发生的本地改动被旧快照冲掉
                 val server = api.fetchFavorites()
                 writeIfCurrent(started) {
@@ -101,9 +98,8 @@ class FavoriteRepository(
      * 云端收藏拉不下来。
      */
     fun requestSync() {
-        scope.launch {
-            sync()
-        }
+        val started = session
+        scope.launch { sync(started) }
     }
 
     /** 登出清理，避免账号间串味。pending op 一并清掉不 flush——凭证已吊销，也发不出去。 */
@@ -119,15 +115,30 @@ class FavoriteRepository(
     private fun canSyncOps(): Boolean = settings.favoritesMerged()
 
     /**
-     * 入队一条 op 并尝试 flush，全程持 [mutex]。pending 键的读-改-写只允许在 mutex 内发生，
+     * 入队一条 op，再到后台 flush。入队在调用线程同步完成，不等 [mutex]：在途请求可能挂很久，
+     * 这期间没入队的改动既不会计入未同步条数，进程被杀也会丢。
+     *
+     * pending 键的读-改-写因此只允许在主线程发生（这里的调用方是用户手势，其余经 [writeIfCurrent]），
      * 否则并行 RMW 同一 prefs 键会 lost-update、静默丢收藏。
      */
-    private suspend fun pushOp(started: Int, op: PendingFavoriteOp) {
-        mutex.withLock {
-            if (!writeIfCurrent(started) { enqueueLocked(op) }) return
-            // 匿名/无会话：留队列，下次 sync 再推
-            if (loggedIn()) runCatching { flushPending(started) }
+    private fun pushOp(op: PendingFavoriteOp) {
+        enqueue(op)
+        val started = session
+        scope.launch {
+            mutex.withLock {
+                // 匿名/无会话：留队列，下次 sync 再推
+                if (session == started && loggedIn()) runCatching { flushPending(started) }
+            }
         }
+    }
+
+    /** 本地收藏相对 [snapshot] 的增删，转成待上传 op。 */
+    private fun changesSince(snapshot: List<FavoriteItem>): List<PendingFavoriteOp> {
+        val now = settings.currentFavorites().map { withResolvedId(it) }
+        val before = snapshot.map { it.url }.toSet()
+        val after = now.map { it.url }.toSet()
+        return now.filter { it.url !in before }.map { PendingFavoriteOp("add", it.url, it.source, it.externalId, it) } +
+            snapshot.filter { it.url !in after }.map { PendingFavoriteOp("delete", it.url, it.source, it.externalId, null) }
     }
 
     /** 会话没变才写入；返回是否写了。 */
@@ -135,9 +146,12 @@ class FavoriteRepository(
         (session == started).also { if (it) write() }
     }
 
-    /** 必须在 [mutex] 内调用。同一 (op,url) 去重合并：保留最新一条，避免同键 op 堆积。 */
-    private fun enqueueLocked(op: PendingFavoriteOp) {
-        val kept = settings.getPendingFavoriteOps().filterNot { it.op == op.op && it.url == op.url }
+    /**
+     * 每个 url 只留最新一条：增删都是幂等的终态，之前那条已没有意义。留着反而会错——
+     * [flushPending] 按相等移除已发送的 op，删除在途时「重新收藏再删除」会只剩中间那条收藏。
+     */
+    private fun enqueue(op: PendingFavoriteOp) {
+        val kept = settings.getPendingFavoriteOps().filterNot { it.url == op.url }
         settings.setPendingFavoriteOps(kept + op)
     }
 

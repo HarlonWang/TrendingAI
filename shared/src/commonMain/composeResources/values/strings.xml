@@ -128,6 +128,7 @@
     <string name="favorites">Favorites</string>
     <string name="favorites_empty">No favorites yet</string>
     <string name="favorites_empty_hint">Tap the menu on any item to save it here</string>
+    <string name="favorites_sign_in_hint">Favorites are saved on this device only. Sign in to sync them.</string>
     <string name="favorites_removed">Removed from favorites</string>
     <string name="action_favorite">Favorite</string>
     <string name="action_unfavorite">Unfavorite</string>
@@ -147,6 +148,8 @@
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Are you sure you want to sign out?</string>
+    <string name="sign_out_favorites_cleared">Favorites will be cleared from this device and restored when you sign in again.</string>
+    <string name="sign_out_favorites_unsynced">Favorite changes not synced yet: %1$d. They will be lost if you sign out now. Check your connection and try again.</string>
     <string name="delete_account">Delete account</string>
     <string name="delete_account_warning">Your account and data will be deleted immediately and can&apos;t be recovered. Any remaining Pro time is forfeited.</string>
     <string name="delete_account_learn_more">What gets deleted</string>
@@ -178,7 +181,7 @@
     <!-- Account hub -->
     <string name="account_title">Account</string>
     <string name="account_signed_out_title">Not signed in</string>
-    <string name="account_signed_out_prompt">Sign in to sync your data and unlock more credits</string>
+    <string name="account_signed_out_prompt">Sign in to sync your favorites and unlock more credits</string>
     <string name="account_plan_title">Plan &amp; usage</string>
     <string name="account_tier_free">Free</string>
     <string name="account_tier_syncing">Syncing subscription…</string>
