@@ -8,15 +8,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import app.tinyui.updates.UpdatesPage
 import org.jetbrains.compose.resources.stringResource
 import trendingai.shared.generated.resources.Res
 import trendingai.shared.generated.resources.back
-import whl.trending.ai.tinyui.TinyUIUpdates
-import whl.trending.ai.tinyui.TrendingTinyUI
+import whl.trending.ai.tinyui.TrendingTinyUIPage
 import whl.trending.ai.ui.common.TrendingTopAppBar
 import androidx.compose.material3.Scaffold
 
@@ -39,9 +35,6 @@ import androidx.compose.material3.Scaffold
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionScreen(onBack: () -> Unit) {
-    // App 启动时已建好（TinyUIUpdates.start），这里通常一进来就有
-    val updates by TinyUIUpdates.updates.collectAsState()
-
     Scaffold(
         topBar = {
             TrendingTopAppBar(
@@ -57,15 +50,6 @@ fun SubscriptionScreen(onBack: () -> Unit) {
             )
         },
     ) { innerPadding ->
-        updates?.let {
-            UpdatesPage(
-                updates = it,
-                name = PAGE,
-                host = TrendingTinyUI.host,
-                modifier = Modifier.padding(innerPadding).fillMaxSize(),
-            )
-        }
+        TrendingTinyUIPage("subscription", Modifier.padding(innerPadding).fillMaxSize())
     }
 }
-
-private const val PAGE = "${TinyUIUpdates.PKG}/subscription"

@@ -220,6 +220,7 @@
     <string name="contrib_weekday_wed">周三</string>
     <string name="contrib_weekday_fri">周五</string>
     <string name="list_load_failed">加载失败</string>
+    <string name="tinyui_page_failed">页面暂时无法加载</string>
     <string name="list_empty_followers">还没有粉丝</string>
     <string name="list_empty_following">还没有关注任何人</string>
     <string name="list_empty_repos">还没有仓库</string>
