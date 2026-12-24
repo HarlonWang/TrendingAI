@@ -208,17 +208,19 @@ sealed class AppEvent(
 
     /**
      * TinyUI 热下发一次 check 的结局（tinyui docs/updates.md §4.2）；每次启动都有的 up_to_date 不报。
+     * [trigger] 是发起这次检查的时机（库的枚举名），不来自检查的失败（启动校验、回退落盘）为 null。
      * [reason] 是库给的枚举名（skip 原因、失败阶段），不是文案；[detail] 只在 failed 时带，是库给的异常文案。
      */
     data class TinyUIUpdateChecked(
         val outcome: TinyUIUpdateOutcome,
         val pkg: String,
         val version: String?,
+        val trigger: String?,
         val reason: String? = null,
         val detail: String? = null,
     ) : AppEvent(
         "tinyui_update_checked",
-        mapOf("outcome" to outcome, "pkg" to pkg, "version" to version, "reason" to reason, "detail" to detail?.truncateCodePoints(120)),
+        mapOf("outcome" to outcome, "pkg" to pkg, "version" to version, "trigger" to trigger, "reason" to reason, "detail" to detail?.truncateCodePoints(120)),
     )
 
     /**
