@@ -29,6 +29,7 @@ private class FakeApi : TrendingApi() {
     var failNextBatch = false
     /** 请求已发出、响应未返回时执行，模拟在途期间登出 */
     var whileInFlight: () -> Unit = {}
+    var whileDeleting: () -> Unit = {}
 
     private fun key(source: String, externalId: String) = "$source|$externalId"
 
@@ -52,6 +53,7 @@ private class FakeApi : TrendingApi() {
     override suspend fun deleteFavorite(source: String, externalId: String): Boolean {
         deletes += source to externalId
         server.remove(key(source, externalId))
+        whileDeleting()
         return true
     }
 
@@ -308,6 +310,27 @@ class FavoriteRepositoryTest {
         assertEquals(0, settings.currentUnsyncedFavoriteCount())
         assertEquals(listOf("c/d"), api.puts.map { it.externalId })
         assertEquals(listOf("github" to "a/b"), api.deletes)
+    }
+
+    @Test
+    fun 删除在途时重新收藏再删除_最终仍是已删除() = runTest {
+        settings.setFavoritesMerged(true)
+        settings.replaceFavorites(listOf(gh("a/b")))
+        api.seedServer(gh("a/b"))
+        val repo = FavoriteRepository(settings, api, loggedIn = { true }, scope = CoroutineScope(StandardTestDispatcher(testScheduler)), writeDispatcher = Dispatchers.Unconfined)
+        api.whileDeleting = {
+            api.whileDeleting = {}
+            repo.add(gh("a/b"))
+            repo.remove(gh("a/b").url)
+        }
+
+        repo.remove(gh("a/b").url)
+        advanceUntilIdle()
+        repo.sync()
+
+        assertTrue(api.server.isEmpty())
+        assertTrue(settings.currentFavorites().isEmpty())
+        assertEquals(0, settings.currentUnsyncedFavoriteCount())
     }
 
     @Test

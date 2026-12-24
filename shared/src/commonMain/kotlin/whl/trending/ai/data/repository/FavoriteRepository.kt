@@ -146,9 +146,12 @@ class FavoriteRepository(
         (session == started).also { if (it) write() }
     }
 
-    /** 同一 (op,url) 去重合并：保留最新一条，避免同键 op 堆积。 */
+    /**
+     * 每个 url 只留最新一条：增删都是幂等的终态，之前那条已没有意义。留着反而会错——
+     * [flushPending] 按相等移除已发送的 op，删除在途时「重新收藏再删除」会只剩中间那条收藏。
+     */
     private fun enqueue(op: PendingFavoriteOp) {
-        val kept = settings.getPendingFavoriteOps().filterNot { it.op == op.op && it.url == op.url }
+        val kept = settings.getPendingFavoriteOps().filterNot { it.url == op.url }
         settings.setPendingFavoriteOps(kept + op)
     }
 
