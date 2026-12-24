@@ -1,17 +1,33 @@
 package whl.trending.ai.ui.detail
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIColor
+import platform.WebKit.WKNavigationAction
+import platform.WebKit.WKNavigationActionPolicy
+import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKNavigationTypeLinkActivated
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.darwin.NSObject
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun HtmlWebView(html: String, colors: WebViewColors, modifier: Modifier) {
+actual fun HtmlWebView(
+    html: String,
+    colors: WebViewColors,
+    onOpenLink: (url: String) -> Unit,
+    modifier: Modifier,
+) {
+    val currentOnOpenLink by rememberUpdatedState(onOpenLink)
+    // WKWebView 只弱引用 delegate，要由组合持有
+    val navigationDelegate = remember { LinkNavigationDelegate { currentOnOpenLink(it) } }
     UIKitView(
         factory = {
             val bgColor = colors.bg.toUIColor()
@@ -19,6 +35,7 @@ actual fun HtmlWebView(html: String, colors: WebViewColors, modifier: Modifier) 
                 frame = CGRectMake(0.0, 0.0, 0.0, 0.0),
                 configuration = WKWebViewConfiguration()
             ).apply {
+                this.navigationDelegate = navigationDelegate
                 opaque = false
                 backgroundColor = bgColor
                 scrollView.backgroundColor = bgColor
@@ -29,6 +46,26 @@ actual fun HtmlWebView(html: String, colors: WebViewColors, modifier: Modifier) 
         },
         modifier = modifier
     )
+}
+
+/** 拦下链接点击交给 [onOpenLink]。README 的外链带 `target="_blank"`，不拦的话 WKWebView 会直接忽略。 */
+private class LinkNavigationDelegate(
+    private val onOpenLink: (url: String) -> Unit,
+) : NSObject(), WKNavigationDelegateProtocol {
+    override fun webView(
+        webView: WKWebView,
+        decidePolicyForNavigationAction: WKNavigationAction,
+        decisionHandler: (WKNavigationActionPolicy) -> Unit,
+    ) {
+        val url = decidePolicyForNavigationAction.request.URL?.absoluteString
+        val isTappedLink = decidePolicyForNavigationAction.navigationType == WKNavigationTypeLinkActivated
+        if (isTappedLink && url != null && isExternalLink(url)) {
+            decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+            onOpenLink(url)
+        } else {
+            decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+        }
+    }
 }
 
 private fun String.toUIColor(): UIColor {
