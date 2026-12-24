@@ -1,6 +1,7 @@
 package whl.trending.ai.update
 
 import kotlin.coroutines.cancellation.CancellationException
+import whl.trending.ai.core.platform.debugLog
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.model.AppConfigResponse
 import whl.trending.ai.data.remote.TrendingApi
@@ -25,6 +26,6 @@ suspend fun refreshAppConfig(): AppConfigResponse? =
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        println("refreshAppConfig failed: $e")
+        debugLog("AppConfigSync", "refreshAppConfig failed: $e")
         null
     }

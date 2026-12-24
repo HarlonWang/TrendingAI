@@ -21,6 +21,7 @@ import whl.trending.ai.core.analytics.GlobalProperty
 import whl.trending.ai.core.analytics.TinyUIUpdateOutcome
 import whl.trending.ai.core.analytics.setGlobalProperty
 import whl.trending.ai.core.analytics.track
+import whl.trending.ai.core.platform.debugLog
 import whl.trending.ai.data.local.globalSettingsManager
 
 /** Android filesDir/tinyui、iOS Application Support/tinyui */
@@ -63,7 +64,7 @@ object TinyUIUpdates {
     private val fetch = ktorFetch(http) { "$BASE_URL/${globalSettingsManager.currentTinyUIChannel()}" }
 
     private fun report(event: UpdateEvent) {
-        println("TinyUI updates $event")
+        debugLog("TinyUI", "updates $event")
         val tracked = when (event) {
             is UpdateEvent.Installed -> AppEvent.TinyUIUpdateChecked(TinyUIUpdateOutcome.INSTALLED, event.pkg, event.version)
             is UpdateEvent.EmbeddedIncompatible -> AppEvent.TinyUIEmbeddedRejected(event.pkg, event.version, event.mismatch.sorted().joinToString(","))
