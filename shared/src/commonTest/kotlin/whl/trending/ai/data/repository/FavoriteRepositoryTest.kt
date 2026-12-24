@@ -269,4 +269,43 @@ class FavoriteRepositoryTest {
         assertTrue(settings.getPendingFavoriteOps().isEmpty())
         assertFalse(settings.favoritesMerged())
     }
+
+    // ── 退出登录会丢多少条 ───────────────────────────────────────────
+
+    @Test
+    fun 未同步条数_首次合并没成功时全部算() = runTest {
+        settings.replaceFavorites(listOf(gh("a/b"), gh("c/d")))
+
+        assertEquals(2, settings.currentUnsyncedFavoriteCount())
+    }
+
+    @Test
+    fun 未同步条数_只数本地还在的待上传收藏() = runTest {
+        settings.setFavoritesMerged(true)
+        val synced = gh("a/b")
+        val added = gh("c/d")
+        val addedThenRemoved = gh("e/f")
+        settings.replaceFavorites(listOf(synced, added))
+        settings.setPendingFavoriteOps(
+            listOf(
+                PendingFavoriteOp("add", added.url, "github", added.externalId, added),
+                PendingFavoriteOp("add", addedThenRemoved.url, "github", addedThenRemoved.externalId, addedThenRemoved),
+                PendingFavoriteOp("delete", addedThenRemoved.url, "github", addedThenRemoved.externalId, null),
+            )
+        )
+
+        assertEquals(1, settings.currentUnsyncedFavoriteCount())
+    }
+
+    @Test
+    fun 未同步条数_同步成功后流里归零() = runTest {
+        settings.replaceFavorites(listOf(gh("a/b")))
+        val seen = mutableListOf<Int>()
+        backgroundScope.launch(Dispatchers.Unconfined) { settings.unsyncedFavoriteCount.collect { seen += it } }
+        assertEquals(1, seen.last())
+
+        repo().sync()
+
+        assertEquals(0, seen.last())
+    }
 }

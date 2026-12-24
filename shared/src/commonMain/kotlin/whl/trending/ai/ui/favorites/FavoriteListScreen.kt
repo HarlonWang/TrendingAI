@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -23,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +52,10 @@ import trendingai.shared.generated.resources.favorites_delete_confirm
 import trendingai.shared.generated.resources.favorites_empty
 import trendingai.shared.generated.resources.favorites_empty_hint
 import trendingai.shared.generated.resources.favorites_removed
+import trendingai.shared.generated.resources.favorites_sign_in_hint
+import trendingai.shared.generated.resources.sign_in
+import whl.trending.ai.auth.AuthState
+import whl.trending.ai.auth.globalAuthManager
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.core.DigestPage
 import whl.trending.ai.core.toDigestPage
@@ -68,6 +74,10 @@ fun FavoriteListScreen(
     onOpenDigest: (DigestPage) -> Unit = {}
 ) {
     val favorites by globalSettingsManager.favorites.collectAsState(emptyList())
+    val authState by globalAuthManager.authState.collectAsState()
+    // Unknown 时还不知道有没有登录，不提示，免得登录用户看到它闪一下
+    val showSignInHint = globalAuthManager.isSupported &&
+        (authState is AuthState.LoggedOut || authState is AuthState.Guest)
 
     Scaffold(
         topBar = {
@@ -104,6 +114,11 @@ fun FavoriteListScreen(
             LazyColumn(
                 modifier = Modifier.padding(innerPadding).fillMaxSize()
             ) {
+                if (showSignInHint) {
+                    item(key = "sign_in_hint") {
+                        SignInHintCard(onSignIn = { globalAuthManager.signIn("favorites") })
+                    }
+                }
                 itemsIndexed(
                     favorites,
                     key = { _, item -> item.url }
@@ -133,6 +148,37 @@ private fun handleFavoriteClick(
         return
     }
     onOpenUrl(item.targetUrl)
+}
+
+/** 未登录时的提示：不登录的收藏换机或重装就丢。整卡可点，登录后自动消失。 */
+@Composable
+private fun SignInHintCard(onSignIn: () -> Unit) {
+    OutlinedCard(
+        onClick = onSignIn,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                Icons.Outlined.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(Res.string.favorites_sign_in_hint),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(Res.string.sign_in),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
 }
 
 @Composable
