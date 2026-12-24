@@ -9,16 +9,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import app.tinyui.updates.UpdatesPage
 import org.jetbrains.compose.resources.stringResource
 import trendingai.shared.generated.resources.Res
 import trendingai.shared.generated.resources.back
 import trendingai.shared.generated.resources.data_sources_title
-import whl.trending.ai.tinyui.TinyUIUpdates
-import whl.trending.ai.tinyui.TrendingTinyUI
+import whl.trending.ai.tinyui.TrendingTinyUIPage
 import whl.trending.ai.ui.common.TrendingTopAppBar
 import androidx.compose.material3.Scaffold
 
@@ -35,8 +31,6 @@ import androidx.compose.material3.Scaffold
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataSourcesScreen(onBack: () -> Unit) {
-    val updates by TinyUIUpdates.updates.collectAsState()
-
     Scaffold(
         topBar = {
             TrendingTopAppBar(
@@ -52,15 +46,6 @@ fun DataSourcesScreen(onBack: () -> Unit) {
             )
         },
     ) { innerPadding ->
-        updates?.let {
-            UpdatesPage(
-                updates = it,
-                name = PAGE,
-                host = TrendingTinyUI.host,
-                modifier = Modifier.padding(innerPadding).fillMaxSize(),
-            )
-        }
+        TrendingTinyUIPage("data-sources", Modifier.padding(innerPadding).fillMaxSize())
     }
 }
-
-private const val PAGE = "${TinyUIUpdates.PKG}/data-sources"
