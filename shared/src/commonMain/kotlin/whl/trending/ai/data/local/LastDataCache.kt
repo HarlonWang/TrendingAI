@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import whl.trending.ai.core.platform.debugLog
 
 /**
  * 缓存 schema 版本：数据模型发生不兼容改动时 bump，老文件读取解码失败会被自动删除，
@@ -40,7 +41,7 @@ class LastDataCache(
         withContext(dispatcher) {
             // 序列化/IO 失败只降级为「本次不缓存」，不影响调用方；打日志保留可观测性
             runCatching { store.write(fileName(key), json.encodeToString(value)) }
-                .onFailure { println("LastDataCache: put($key) failed: $it") }
+                .onFailure { debugLog("LastDataCache", "put($key) failed: $it") }
         }
     }
 

@@ -11,6 +11,7 @@ import whl.trending.ai.chat.installTrendingChatHost
 import whl.trending.ai.core.analytics.analyticsConfig
 import whl.trending.ai.core.billing.installAppStoreBilling
 import whl.trending.ai.core.platform.ChannelHolder
+import whl.trending.ai.core.platform.isDebugBuild
 
 /**
  * iOS 侧没有 Application 那一层，埋点就在这儿初始化——[Eventbase.init] 先到先得，
@@ -18,10 +19,11 @@ import whl.trending.ai.core.platform.ChannelHolder
  */
 @OptIn(ExperimentalNativeApi::class)
 fun MainViewController(): UIViewController {
+    // 没有 BuildConfig 可读，用运行时的二进制类型；写死 false 会把调试流量算进生产读数
+    isDebugBuild = Platform.isDebugBinary
     // 必须先于 Eventbase.init，否则渠道恒为 unknown
     ChannelHolder.set("appstore")
-    // 没有 BuildConfig 可读，用运行时的二进制类型；写死 false 会把调试流量算进生产读数
-    Eventbase.init(analyticsConfig(isDebug = Platform.isDebugBinary))
+    Eventbase.init(analyticsConfig(isDebug = isDebugBuild))
     installTrendingChatHost()
     // 先于登录恢复：会话状态一出来就要对齐购买身份
     installAppStoreBilling()

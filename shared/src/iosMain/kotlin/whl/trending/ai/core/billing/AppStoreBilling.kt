@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import whl.trending.ai.core.platform.debugLog
 
 /**
  * RevenueCat 的 App Store 公开 SDK key（`appl_` 开头，本就随 App 分发，不是机密）。
@@ -147,5 +148,5 @@ private class AppStoreBilling : StoreBilling {
         null
     }
 
-    private fun log(what: String, e: Exception) = println("StoreBilling $what failed: ${e.message}")
+    private fun log(what: String, e: Exception) = debugLog("StoreBilling", "$what failed: ${e.message}")
 }

@@ -42,6 +42,7 @@ import whl.trending.ai.core.analytics.trackPageEvent
 import whl.trending.ai.core.billing.StoreBilling
 import whl.trending.ai.core.billing.StoreBillingHolder
 import whl.trending.ai.core.billing.StorePurchaseResult
+import whl.trending.ai.core.platform.debugLog
 import whl.trending.ai.core.platform.openUrl
 import whl.trending.ai.data.local.globalSettingsManager
 import whl.trending.ai.data.remote.TrendingApi
@@ -94,7 +95,7 @@ object TrendingTinyUI {
             private var reported: Set<Triple<String, String, String>> = emptySet()
 
             override fun error(error: PageError) {
-                println("TinyUI $error")
+                debugLog("TinyUI", error.toString())
                 if (error.kind !in REPORTED_ERROR_KINDS) return
                 val key = Triple(error.page, error.kind, error.buildId)
                 if (key in reported) return
@@ -102,7 +103,7 @@ object TrendingTinyUI {
                 track(AppEvent.TinyUIPageError(error.page, error.kind, error.buildId, error.message, error.entry))
             }
 
-            override fun log(line: String) = println("TinyUI $line")
+            override fun log(line: String) = debugLog("TinyUI", line)
         },
         channels = mapOf("app" to appChannel()),
         locale = LocaleSource(locale),
