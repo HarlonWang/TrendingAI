@@ -60,6 +60,8 @@ import trendingai.shared.generated.resources.feedback_email_invalid
 import trendingai.shared.generated.resources.feedback_email_placeholder
 import trendingai.shared.generated.resources.feedback_error
 import trendingai.shared.generated.resources.feedback_rate_limit
+import trendingai.shared.generated.resources.feedback_submit
+import trendingai.shared.generated.resources.feedback_success
 import trendingai.shared.generated.resources.home_title
 import trendingai.shared.generated.resources.immersive_browsing
 import trendingai.shared.generated.resources.immersive_browsing_desc
@@ -83,10 +85,8 @@ import trendingai.shared.generated.resources.summary_language_desc
 import trendingai.shared.generated.resources.summary_language_follow_system_resolved
 import trendingai.shared.generated.resources.summary_language_message
 import trendingai.shared.generated.resources.summary_language_request
-import trendingai.shared.generated.resources.summary_language_upgrade
 import whl.trending.ai.auth.AuthState
 import whl.trending.ai.auth.globalAuthManager
-import whl.trending.ai.core.ProPaywall
 import whl.trending.ai.core.analytics.AppEvent
 import whl.trending.ai.core.analytics.FeedbackKind
 import whl.trending.ai.core.analytics.SettingKey
@@ -164,6 +164,7 @@ fun SettingsScreen(
     val settingsScope = rememberCoroutineScope()
     val permissionDeniedMsg = stringResource(Res.string.notification_permission_denied)
     val openSystemSettingsLabel = stringResource(Res.string.open_system_settings)
+    val langRequestSentMsg = stringResource(Res.string.feedback_success)
 
     if (showSummaryLanguageSheet) {
         SummaryLanguageSheet(
@@ -184,7 +185,14 @@ fun SettingsScreen(
     }
 
     if (showLangCaptureDialog) {
-        LanguageCaptureDialog(isLoggedIn = isLoggedIn, onDismiss = { showLangCaptureDialog = false })
+        LanguageCaptureDialog(
+            isLoggedIn = isLoggedIn,
+            onSubmitted = {
+                showLangCaptureDialog = false
+                settingsScope.launch { snackbarHostState.showSnackbar(langRequestSentMsg) }
+            },
+            onDismiss = { showLangCaptureDialog = false },
+        )
     }
 
     // 页面壳、滚动与边距由 appsettings-kmp 的设置页框架给，这里只摆组与行；通用行（外观 / 关于）由库出
@@ -419,12 +427,13 @@ private fun homeTabOptionText(tab: HomeTab): String = when (tab) {
 }
 
 /**
- * 摘要语言意图采集弹窗：期望语言（+ 未登录的选填邮箱）经反馈接口提交，成功后跳赞助页。
+ * 摘要语言意图采集弹窗：期望语言（+ 未登录的选填邮箱）经反馈接口提交，成功后经 [onSubmitted] 提示。
+ * 只收集需求，不引导付费，也不承诺上线。
  * 状态自持有——挂载即全新、关闭即丢弃。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LanguageCaptureDialog(isLoggedIn: Boolean, onDismiss: () -> Unit) {
+private fun LanguageCaptureDialog(isLoggedIn: Boolean, onSubmitted: () -> Unit, onDismiss: () -> Unit) {
     var langInput by remember { mutableStateOf(getSystemLanguageDisplayName()) }
     var langEmail by remember { mutableStateOf("") }
     var langEmailInvalid by remember { mutableStateOf(false) }
@@ -506,9 +515,8 @@ private fun LanguageCaptureDialog(isLoggedIn: Boolean, onDismiss: () -> Unit) {
                         TrendingRepository.shared.submitFeedback(content, submitEmail).fold(
                             onSuccess = {
                                 langSubmitting = false
-                                onDismiss()
                                 track(AppEvent.FeedbackSent(FeedbackKind.SUMMARY_LANGUAGE, lang))
-                                ProPaywall.open(ProPaywall.SOURCE_SETTINGS_LANGUAGE)
+                                onSubmitted()
                             },
                             onFailure = { e ->
                                 langSubmitting = false
@@ -521,7 +529,7 @@ private fun LanguageCaptureDialog(isLoggedIn: Boolean, onDismiss: () -> Unit) {
                 if (langSubmitting) {
                     LoadingIndicator(modifier = Modifier.size(24.dp))
                 } else {
-                    Text(stringResource(Res.string.summary_language_upgrade))
+                    Text(stringResource(Res.string.feedback_submit))
                 }
             }
         },
