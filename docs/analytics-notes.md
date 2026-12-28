@@ -52,6 +52,7 @@ Logto SDK 会**本地缓存 OIDC discovery 配置**。这导致断网登录的�
 
 注意事项：
 - `settings_*` 两个入口自 2026-07-07 起**新增**上报 `pro_upsell_clicked`；此前只有各自的 `settings_summary_language_sponsor` / `settings_donate_github` 事件（两者保留未动，看板续用不受影响）。跨该日期对比 clicked 总量时需注意口径变化。
+- `settings_language` 自 1.13.0 之后的版本起停发：语言申请弹窗提交后不再打开订阅页，请求本身仍由 `feedback_sent(kind=summary_language)` 记录。跨版本对比 clicked 总量时先剔除该 source。
 - 曝光语义各入口不同：`chat_quota` 按卡片挂载去重一次，`model_locked` 是每次展开下拉都算（类广告 impression），settings 入口无 shown 事件。对比 shown→clicked 转化率须按 source 分开看。
 
 ## chat 使用量：只能查 D1，埋点侧长期为零（2026-07-27 补齐）
