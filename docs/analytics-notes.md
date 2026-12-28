@@ -52,7 +52,6 @@ Logto SDK 会**本地缓存 OIDC discovery 配置**。这导致断网登录的�
 
 注意事项：
 - `settings_*` 两个入口自 2026-07-07 起**新增**上报 `pro_upsell_clicked`；此前只有各自的 `settings_summary_language_sponsor` / `settings_donate_github` 事件（两者保留未动，看板续用不受影响）。跨该日期对比 clicked 总量时需注意口径变化。
-- `settings_language` 自 1.13.0 之后的版本起停发：语言申请弹窗提交后不再打开订阅页，请求本身仍由 `feedback_sent(kind=summary_language)` 记录。跨版本对比 clicked 总量时先剔除该 source。
 - 曝光语义各入口不同：`chat_quota` 按卡片挂载去重一次，`model_locked` 是每次展开下拉都算（类广告 impression），settings 入口无 shown 事件。对比 shown→clicked 转化率须按 source 分开看。
 
 ## chat 使用量：只能查 D1，埋点侧长期为零（2026-07-27 补齐）
@@ -532,3 +531,10 @@ TinyUI 的全局属性 `tinyui_version` 最容易撞上：1.9.2 / 1.9.3（宿主
 - `screen_viewed(screen=paywall)` 是付费漏斗（词汇表指标 8：paywall_view → plan_selected → checkout_opened → completed）的分母，该版本起含匿名浏览，**转化率曲线在此断一截**；跨版本比较按登录态切段，判据用 `user_id` 是否为空（它只有登录用户才有）。
 - `upsell_clicked(target=pro, source=profile_plan_card)` 沿用同一个 source，入口没变只是放宽了条件；要区分登录态同样用 `user_id`，不新造 source。
 - 订阅页内「登录后订阅」拉起的登录浮层会报 `screen_viewed(screen=login)`，`from=paywall` 是新出现的来源值，登录漏斗按 `from` 分桶时会多一桶。
+
+## 语言申请不再进订阅页：`settings_language` 停发（2026-12-28 实现，随 1.13.0 的下个版本发出）
+
+设置页「没有你的语言？」弹窗的按钮从「升级 Pro」改为「提交」，提交后留在设置页，不再打开订阅页。口径变化：
+
+- `upsell_clicked(target=pro, source=settings_language)` 停发，跨版本对比 `upsell_clicked` 总量与 `screen_viewed(screen=paywall)` 时先剔除这一路。
+- 申请本身仍由 `feedback_sent(kind=summary_language)` 记录；按钮文案变了，申请量不与旧版比。
