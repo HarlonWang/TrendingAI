@@ -14,9 +14,8 @@
     <string name="summary_language_message">Language of AI summaries for GitHub, Hacker News and Product Hunt, Picks and deep dives — independent of the app language. Content from before a language was added is shown in English.</string>
     <string name="summary_language_follow_system_resolved">Follow system (now: %1$s)</string>
     <string name="summary_language_request">Don&apos;t see your language? Tell us →</string>
-    <string name="summary_language_upgrade">Upgrade to Pro</string>
     <string name="summary_lang_capture_title">Which language would you like?</string>
-    <string name="summary_lang_capture_message">We&apos;ve filled in your system language — change it if you&apos;d like a different one. Upgrade to Pro to support us — we&apos;ll put it on the priority list and ship it as early as the next release. You&apos;ll be taken to the Pro subscription page after submitting.</string>
+    <string name="summary_lang_capture_message">We&apos;ve filled in your system language — change it if you&apos;d like a different one. Requests help us decide which languages to add, but we can&apos;t promise if or when a language will be available.</string>
     <string name="summary_lang_capture_label">Language</string>
     <string name="summary_lang_capture_identity_note">We&apos;ll include your GitHub identity so we can follow up with you.</string>
     <string name="open_links_in_browser">Open links in browser</string>
