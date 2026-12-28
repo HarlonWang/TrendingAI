@@ -534,7 +534,7 @@ TinyUI 的全局属性 `tinyui_version` 最容易撞上：1.9.2 / 1.9.3（宿主
 
 ## 语言申请不再进订阅页：`settings_language` 停发（2026-12-28 实现，随 1.13.0 的下个版本发出）
 
-设置页「没有你的语言？」弹窗的按钮从「升级 Pro」改为「提交」，提交后留在设置页，不再打开订阅页。口径变化：
+设置页「没有你的语言？」弹窗的按钮从「升级 Pro」改为「提交」，提交后留在设置页，不再打开订阅页。**iOS 1.14.0 构建 4.1 打包早于此改动，不含**，仍是旧弹窗、仍会上报。口径变化：
 
 - `upsell_clicked(target=pro, source=settings_language)` 停发，跨版本对比 `upsell_clicked` 总量与 `screen_viewed(screen=paywall)` 时先剔除这一路。
 - 申请本身仍由 `feedback_sent(kind=summary_language)` 记录；按钮文案变了，申请量不与旧版比。
